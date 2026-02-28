@@ -1,0 +1,256 @@
+# TDL Viewer 项目设计文档
+
+## 1. 项目概述
+
+本项目是一个 **Next.js + TypeScript 前端应用**，用于展示通过以下命令导出的 Telegram 消息与附件：
+
+- `chat export --with-content --all`
+- `tdl dl -f a.json`
+
+目标是以接近 **Telegram Web** 的消息阅读方式，展示单个 channel 的历史消息，支持文本与多媒体消息浏览，并在超大消息量场景下保持可用性。
+
+---
+
+## 2. 输入数据与目录约定
+
+### 2.1 消息元数据
+
+项目根目录包含 `tdl-export.json`，格式如下：
+
+```json
+{
+  "id": <channel_id>,
+  "messages": [
+    {
+      "id": <msg_id>,
+      "type": "message",
+      "file": "<filename 或空字符串>",
+      "date": 1622056791,
+      "text": "<可选，没有文本时不出现该字段>"
+    }
+  ]
+}
+```
+
+字段说明：
+
+- `id`: channel ID
+- `messages[].id`: 消息 ID
+- `messages[].file`: 附件文件名（无附件时为空）
+- `messages[].date`: Unix 时间戳（秒）
+- `messages[].text`: 文本内容（可选）
+
+### 2.2 附件目录
+
+下载附件命名规则：
+
+- `{channel_id}_{msg_id}_{filename}`
+
+附件目录固定为 `downloads/`。
+
+---
+
+## 3. 需求目标（MVP）
+
+实现单个 channel 的消息展示界面，仿照 Telegram Web 阅读体验，支持以下消息形态：
+
+1. 纯文本消息
+2. 图像消息
+3. 视频消息
+4. 音频消息
+5. 其他文件消息（仅下载）
+
+并满足：
+
+- 消息总数很大时支持动态滚动加载（无限滚动）
+- `tdl-export.json` 可一次性加载到前端内存
+
+### 非目标（本期不做）
+
+- 消息编辑、删除、转发、回复线程等交互
+- 登录、鉴权、多账号
+- 多频道管理
+- 复杂搜索、过滤、置顶、收藏
+- 实时同步与发送消息
+
+---
+
+## 4. 页面与交互设计
+
+## 4.1 布局
+
+采用 Telegram Web 风格的简化单栏布局（参考截图风格）：
+
+- 顶部 Header：显示频道名称（可先用 channel ID）、消息总数
+- 主内容区：消息列表（按消息 `id` 升序）
+- 消息气泡：左对齐、带时间戳
+
+滚动行为：
+
+- 首屏仅渲染“最新一批”消息
+- 用户向上滚动时按批次加载更早消息
+- 保持滚动体验平滑，避免一次渲染全部 DOM
+
+> 本期仅做“浏览器”体验，不实现复杂侧边栏和会话切换。
+
+## 4.2 消息渲染规则
+
+每条消息按以下顺序渲染：
+
+1. 文本（如 `text` 存在）
+2. 附件（如 `file` 非空）
+3. 底部时间（由 `date` 格式化）
+
+当同一消息同时有文本与附件时，二者在同一消息卡片中展示。
+
+文本规则：
+
+- 保留换行展示
+- 自动识别 URL 并渲染为可点击链接（linkify）
+
+排序与时间规则：
+
+- 消息顺序按 `id` 排序（`id` 越大越新）
+- `date` 仅用于时间信息展示，不参与排序
+
+## 4.3 媒体类型识别
+
+基于附件扩展名判断类型：
+
+- 图像：`jpg`, `jpeg`, `png`, `gif`, `webp`, `bmp`
+- 视频：`mp4`, `webm`, `mov`, `mkv`
+- 音频：`mp3`, `m4a`, `aac`, `wav`, `ogg`, `flac`
+- 其他：以上之外均归类为文件
+
+渲染方式：
+
+- 图像：`<img>` 预览（限制最大宽高，点击可在新标签页打开原图）
+- 视频：`<video controls>`（支持在线打开/播放）
+- 音频：`<audio controls>`（支持在线打开/播放）
+- 其他文件：仅提供下载按钮/链接（不做在线打开）
+
+---
+
+## 5. 技术方案（Next.js）
+
+## 5.1 技术栈
+
+- Next.js（App Router）
+- TypeScript
+- pnpm（依赖与脚本管理）
+- Tailwind CSS
+
+## 5.2 数据读取策略
+
+由于 `tdl-export.json` 体积可接受，采用 **前端一次性加载 JSON + 前端分批渲染**：
+
+- 在前端读取并解析 `tdl-export.json`
+- 前端预处理每条消息，生成可渲染结构
+- 初始仅渲染最新一批消息，向上滚动时继续加载更早批次
+- 附件 URL 根据目录与命名规则拼接
+
+### URL 生成规则
+
+对于有附件的消息：
+
+- 原始文件名：`file`
+- 实际磁盘名：`{channel_id}_{msg_id}_{file}`
+- 公开访问路径：`/{attachmentsBasePath}/{channel_id}_{msg_id}_{file}`
+
+其中 `attachmentsBasePath` 固定为 `downloads`。
+
+## 5.3 建议目录结构
+
+```text
+app/
+  page.tsx                # 主页面（单 channel）
+  client-page.tsx         # 客户端消息加载与无限滚动
+  globals.css
+lib/
+  tdl.ts                  # JSON 读取、消息预处理、媒体类型判断
+public/
+  downloads/              # 附件静态资源目录
+```
+
+如附件不在 `public/` 下，可在 Next.js 中通过路由或复制脚本映射到可访问静态目录。
+
+---
+
+## 6. 数据模型设计
+
+```ts
+type ExportMessage = {
+    id: number;
+    type: "message";
+    file?: string;
+    date: number;
+    text?: string;
+};
+
+type ExportData = {
+    id: number;
+    messages: ExportMessage[];
+};
+
+type MediaKind = "image" | "video" | "audio" | "file" | "none";
+
+type ViewMessage = {
+    channelId: number;
+    msgId: number;
+    date: number;
+    timeText: string;
+    text?: string;
+    originalFileName?: string;
+    storageFileName?: string;
+    fileUrl?: string;
+    mediaKind: MediaKind;
+    downloadable: boolean;
+};
+```
+
+---
+
+## 7. 关键实现点
+
+1. 容错解析：处理 `text` 缺失、`file` 为空、异常扩展名。
+2. 稳定排序：按 `id` 升序。
+3. 上拉加载：基于 `IntersectionObserver` 或滚动阈值，向上滚动分批加载更早消息。
+4. 批次策略：例如首屏最新 50 条、每次向上追加更早 50 条（可配置）。
+5. 文本处理：保留换行并对 URL 自动 linkify。
+6. 可读性优先：消息卡片风格统一、间距接近 Telegram Web。
+7. 样式实现使用 Tailwind。
+
+---
+
+## 8. 验收标准
+
+满足以下条件即视为本期完成：
+
+- 能读取 `tdl-export.json` 并正确展示频道消息
+- 支持大消息量下的动态滚动加载（无限滚动）
+- 消息顺序按 `id` 正确排序
+- 加载方向为“初始最新一批 + 向上加载更早消息”
+- 文本消息显示正常
+- 文本中的链接可自动识别并点击打开
+- 图像可预览，视频/音频可在线打开与播放
+- 其他附件仅提供下载
+- `date` 时间显示正确（仅作为展示信息）
+- 页面风格接近 Telegram Web 的阅读体验（简化版）
+
+---
+
+## 10. 运行边界
+
+- 当前版本定位为本地离线浏览工具。
+- 暂不考虑公网部署后的附件权限控制、鉴权与路径映射问题。
+
+---
+
+## 9. 后续可选迭代
+
+- 时间分组（按天分隔）
+- 媒体画廊视图
+- 文本搜索
+- 多频道切换
+- 大数据量虚拟列表
+- 深色/浅色主题切换
