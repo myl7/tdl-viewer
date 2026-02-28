@@ -63,6 +63,8 @@
 
 附件目录固定为 `downloads/`。
 
+> **注意：文件名不可靠。** `tdl dl` 在保存文件时可能对原始文件名进行转换（如将空格替换为下划线），导致磁盘上的实际文件名与 `tdl-export.json` 中 `file` 字段记录的原始文件名不一致。因此不应依赖完整文件名来定位附件，而应使用 `{channel_id}_{msg_id}_` 作为唯一前缀在 `downloads/` 目录中查找匹配文件。
+
 ---
 
 ## 3. 需求目标（MVP）
@@ -187,11 +189,12 @@
 
 对于有附件的消息：
 
-- 原始文件名：`file`
-- 实际磁盘名：`{channel_id}_{msg_id}_{file}`
-- 公开访问路径：`/{attachmentsBasePath}/{channel_id}_{msg_id}_{file}`
+- 前端生成的访问路径：`/{attachmentsBasePath}/{channel_id}_{msg_id}`
+- 后端路由收到请求后，以 `{channel_id}_{msg_id}_` 为前缀在 `downloads/` 目录中查找匹配的文件并返回
 
 其中 `attachmentsBasePath` 固定为 `downloads`。
+
+> 由于 `tdl dl` 保存的文件名可能与原始文件名不同（见 2.2 节），URL 中不包含文件名部分，仅通过前缀匹配来定位文件，确保无论文件名如何变化都能正确加载附件。
 
 ## 5.3 建议目录结构
 

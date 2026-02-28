@@ -95,8 +95,8 @@ export function processMessages(data: ExportData): ViewMessage[] {
     const storageFileName = hasFile
       ? `${channelId}_${msg.id}_${msg.file}`
       : undefined;
-    const fileUrl = storageFileName
-      ? `/${ATTACHMENTS_BASE_PATH}/${encodeURIComponent(storageFileName)}`
+    const fileUrl = hasFile
+      ? `/${ATTACHMENTS_BASE_PATH}/${channelId}_${msg.id}`
       : undefined;
 
     // Extract valid entities

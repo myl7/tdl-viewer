@@ -44,15 +44,24 @@ export async function GET(
     return new NextResponse("Forbidden", { status: 403 });
   }
 
+  // Find the file by unique prefix (channelId_msgId_)
+  const prefix = fileName + "_";
   try {
-    const stat = await fs.stat(resolved);
+    const files = await fs.readdir(DOWNLOADS_DIR);
+    const match = files.find((f) => f.startsWith(prefix));
+    if (!match) {
+      return new NextResponse("Not Found", { status: 404 });
+    }
+
+    const matchPath = path.join(DOWNLOADS_DIR, match);
+    const stat = await fs.stat(matchPath);
     if (!stat.isFile()) {
       return new NextResponse("Not Found", { status: 404 });
     }
 
-    const ext = path.extname(fileName).toLowerCase();
+    const ext = path.extname(match).toLowerCase();
     const contentType = MIME_TYPES[ext] || "application/octet-stream";
-    const data = await fs.readFile(resolved);
+    const data = await fs.readFile(matchPath);
 
     return new NextResponse(data, {
       headers: {
