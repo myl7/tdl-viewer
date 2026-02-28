@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import Zoom from "react-medium-image-zoom";
+import "react-medium-image-zoom/dist/styles.css";
 import { ViewMessage, renderTextParts, Entity } from "@/lib/tdl";
 
 interface MessageBubbleProps {
@@ -74,20 +76,17 @@ function MediaContent({ message }: { message: ViewMessage }) {
   switch (message.mediaKind) {
     case "image":
       return (
-        <a
-          href={message.fileUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="block mt-1"
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={message.fileUrl}
-            alt={message.originalFileName || "image"}
-            className="max-w-full max-h-100 rounded-lg object-contain cursor-pointer"
-            loading="lazy"
-          />
-        </a>
+        <div className="block mt-1">
+          <Zoom>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={message.fileUrl}
+              alt={message.originalFileName || "image"}
+              className="max-w-full max-h-100 rounded-lg object-contain cursor-zoom-in"
+              loading="lazy"
+            />
+          </Zoom>
+        </div>
       );
     case "video":
       return (
