@@ -4,7 +4,7 @@
 
 本项目是一个 **Next.js + TypeScript 前端应用**，用于展示通过以下命令导出的 Telegram 消息与附件：
 
-- `chat export --with-content --all`
+- `chat export --with-content --all --raw`
 - `tdl dl -f a.json`
 
 目标是以接近 **Telegram Web** 的消息阅读方式，展示单个 channel 的历史消息，支持文本与多媒体消息浏览，并在超大消息量场景下保持可用性。
@@ -26,7 +26,16 @@
       "type": "message",
       "file": "<filename 或空字符串>",
       "date": 1622056791,
-      "text": "<可选，没有文本时不出现该字段>"
+      "text": "<可选，没有文本时不出现该字段>",
+      "raw": {
+        "Entities": [
+          {
+            "Offset": <num>,
+            "Length": <num>,
+            "URL": "<url>"
+          }
+        ]
+      }
     }
   ]
 }
@@ -39,6 +48,12 @@
 - `messages[].file`: 附件文件名（无附件时为空）
 - `messages[].date`: Unix 时间戳（秒）
 - `messages[].text`: 文本内容（可选）
+- `messages[].raw.Entities`: 文本实体（可选，可能为 `null`）
+
+`Entities` 说明：
+
+- 每个实体可能包含 `Offset`、`Length`、`URL` 字段。
+- 字段可能缺失，只有同时具备 `Offset`、`Length`、`URL` 且值合法时，才用于超链接渲染。
 
 ### 2.2 附件目录
 
@@ -99,14 +114,33 @@
 
 1. 文本（如 `text` 存在）
 2. 附件（如 `file` 非空）
-3. 底部时间（由 `date` 格式化）
+3. 底部右下角信息栏（时间、消息 ID、Raw 按钮）
+
+消息右下角显示以下内容，字体大小与时间一致：
+
+- 时间（由 `date` 格式化）
+- 消息 ID（`#msgId`）
+- "Raw" 按钮：点击后在新窗口中展示该消息的 `raw` JSON 对象
 
 当同一消息同时有文本与附件时，二者在同一消息卡片中展示。
 
 文本规则：
 
 - 保留换行展示
-- 自动识别 URL 并渲染为可点击链接（linkify）
+- 优先使用 `raw.Entities` 中带 `Offset` + `Length` + `URL` 的实体，将 `text` 对应区间渲染为超链接
+- 无有效实体时，回退为自动识别 URL（linkify）
+- 存在有效实体时，实体区间外的文本仍执行 linkify（且不得覆盖实体区间）
+
+`Entities` 渲染细则：
+
+- 仅处理同时满足以下条件的实体：
+  - `Offset` 为数字且 `Offset >= 0`
+  - `Length` 为数字且 `Length > 0`
+  - `URL` 为非空字符串
+  - `Offset + Length <= text.length`
+- 不满足条件的实体直接忽略，避免渲染越界或异常。
+- 多个实体按 `Offset` 升序处理，实体区间不得重叠；与前一实体重叠的后续实体忽略。
+- 先按有效实体区间切分文本并渲染实体链接，再仅对剩余非实体区间做 linkify。
 
 排序与时间规则：
 
@@ -185,6 +219,13 @@ type ExportMessage = {
     file?: string;
     date: number;
     text?: string;
+  raw?: {
+    Entities?: Array<{
+      Offset?: number;
+      Length?: number;
+      URL?: string;
+    }> | null;
+  };
 };
 
 type ExportData = {
@@ -216,7 +257,7 @@ type ViewMessage = {
 2. 稳定排序：按 `id` 升序。
 3. 上拉加载：基于 `IntersectionObserver` 或滚动阈值，向上滚动分批加载更早消息。
 4. 批次策略：例如首屏最新 50 条、每次向上追加更早 50 条（可配置）。
-5. 文本处理：保留换行并对 URL 自动 linkify。
+5. 文本处理：保留换行；优先按 `raw.Entities`（`Offset`/`Length`/`URL`）渲染超链接，实体区间不允许重叠；无效或重叠实体忽略，并对非实体区间执行 linkify。
 6. 可读性优先：消息卡片风格统一、间距接近 Telegram Web。
 7. 样式实现使用 Tailwind。
 
@@ -231,10 +272,15 @@ type ViewMessage = {
 - 消息顺序按 `id` 正确排序
 - 加载方向为“初始最新一批 + 向上加载更早消息”
 - 文本消息显示正常
-- 文本中的链接可自动识别并点击打开
+- 带有效 `raw.Entities` 的文本可按 `Offset`/`Length` 精确渲染链接并点击打开
+- 多个 `raw.Entities` 同时存在时，重叠区间不会重复渲染链接
+- 存在有效 `raw.Entities` 时，非实体文本中的 URL 仍可被 linkify 并点击打开
+- 无有效 `raw.Entities` 时，文本中的 URL 仍可自动识别并点击打开
 - 图像可预览，视频/音频可在线打开与播放
 - 其他附件仅提供下载
 - `date` 时间显示正确（仅作为展示信息）
+- 消息右下角显示消息 ID，字体大小与时间一致
+- 消息右下角显示 "Raw" 按钮，点击后在新界面展示该消息的 `raw` JSON 对象
 - 页面风格接近 Telegram Web 的阅读体验（简化版）
 
 ---

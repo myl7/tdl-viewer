@@ -1,19 +1,57 @@
 "use client";
 
-import { ViewMessage, linkifyText } from "@/lib/tdl";
+import { useState } from "react";
+import { ViewMessage, renderTextParts, Entity } from "@/lib/tdl";
 
 interface MessageBubbleProps {
   message: ViewMessage;
 }
 
-function TextContent({ text }: { text: string }) {
-  const parts = linkifyText(text);
+function RawJsonModal({
+  raw,
+  msgId,
+  onClose,
+}: {
+  raw: Record<string, unknown>;
+  msgId: number;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-xl shadow-2xl max-w-2xl w-[90vw] max-h-[80vh] flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
+          <h2 className="text-sm font-semibold text-gray-700">
+            Raw JSON — Message #{msgId}
+          </h2>
+          <button
+            onClick={onClose}
+            className="text-gray-400 hover:text-gray-600 text-lg leading-none px-1"
+          >
+            ✕
+          </button>
+        </div>
+        <pre className="flex-1 overflow-auto p-4 text-xs text-gray-800 font-mono whitespace-pre-wrap break-all">
+          {JSON.stringify(raw, null, 2)}
+        </pre>
+      </div>
+    </div>
+  );
+}
+
+function TextContent({ text, entities }: { text: string; entities?: Entity[] }) {
+  const parts = renderTextParts(text, entities);
 
   return (
     <div className="whitespace-pre-wrap wrap-break-word text-sm leading-relaxed text-black">
       {parts.map((part, i) =>
-        typeof part === "string" ? (
-          <span key={i}>{part}</span>
+        part.type === "text" ? (
+          <span key={i}>{part.content}</span>
         ) : (
           <a
             key={i}
@@ -22,7 +60,7 @@ function TextContent({ text }: { text: string }) {
             rel="noopener noreferrer"
             className="text-[#3390ec] hover:underline"
           >
-            {part.url}
+            {part.text}
           </a>
         )
       )}
@@ -123,6 +161,7 @@ function MediaContent({ message }: { message: ViewMessage }) {
 }
 
 export function MessageBubble({ message }: MessageBubbleProps) {
+  const [showRaw, setShowRaw] = useState(false);
   const hasText = !!message.text;
   const hasMedia = message.mediaKind !== "none" && !!message.fileUrl;
   const isMediaOnly = hasMedia && !hasText;
@@ -137,14 +176,14 @@ export function MessageBubble({ message }: MessageBubbleProps) {
         }`}
       >
         {/* Text */}
-        {hasText && <TextContent text={message.text!} />}
+        {hasText && <TextContent text={message.text!} entities={message.entities} />}
 
         {/* Media / File */}
         {hasMedia && <MediaContent message={message} />}
 
-        {/* Time stamp */}
+        {/* Footer: time, message ID, raw button */}
         <div
-          className={`flex justify-end mt-0.5 ${
+          className={`flex items-center justify-end gap-2 mt-0.5 ${
             isMediaOnly && message.mediaKind === "image"
               ? "absolute bottom-2 right-2"
               : ""
@@ -159,8 +198,38 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           >
             {message.timeText}
           </span>
+          <span
+            className={`text-[11px] ${
+              isMediaOnly && message.mediaKind === "image"
+                ? "text-white bg-black/40 rounded px-1.5 py-0.5"
+                : "text-gray-400"
+            }`}
+          >
+            #{message.msgId}
+          </span>
+          {message.raw && (
+            <button
+              onClick={() => setShowRaw(true)}
+              className={`text-[11px] cursor-pointer hover:underline ${
+                isMediaOnly && message.mediaKind === "image"
+                  ? "text-white bg-black/40 rounded px-1.5 py-0.5"
+                  : "text-[#3390ec]"
+              }`}
+            >
+              Raw
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Raw JSON Modal */}
+      {showRaw && message.raw && (
+        <RawJsonModal
+          raw={message.raw}
+          msgId={message.msgId}
+          onClose={() => setShowRaw(false)}
+        />
+      )}
     </div>
   );
 }
