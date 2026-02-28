@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import path from "path";
 import fs from "fs/promises";
+import { createReadStream } from "fs";
+import { Readable } from "stream";
 
 const DOWNLOADS_DIR = path.join(process.cwd(), "downloads");
 
@@ -31,7 +33,7 @@ const MIME_TYPES: Record<string, string> = {
 };
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> }
 ) {
   const { path: segments } = await params;
@@ -61,12 +63,49 @@ export async function GET(
 
     const ext = path.extname(match).toLowerCase();
     const contentType = MIME_TYPES[ext] || "application/octet-stream";
-    const data = await fs.readFile(matchPath);
+    const rangeHeader = request.headers.get("range");
 
-    return new NextResponse(data, {
+    if (rangeHeader?.startsWith("bytes=")) {
+      const [startStr, endStr] = rangeHeader.replace("bytes=", "").split("-");
+      const start = Number.parseInt(startStr, 10);
+      const end = endStr ? Number.parseInt(endStr, 10) : stat.size - 1;
+
+      if (
+        Number.isNaN(start) ||
+        Number.isNaN(end) ||
+        start < 0 ||
+        end < start ||
+        end >= stat.size
+      ) {
+        return new NextResponse("Requested Range Not Satisfiable", {
+          status: 416,
+          headers: {
+            "Content-Range": `bytes */${stat.size}`,
+          },
+        });
+      }
+
+      const chunkSize = end - start + 1;
+      const stream = createReadStream(matchPath, { start, end });
+
+      return new NextResponse(Readable.toWeb(stream) as ReadableStream, {
+        status: 206,
+        headers: {
+          "Content-Type": contentType,
+          "Content-Length": chunkSize.toString(),
+          "Content-Range": `bytes ${start}-${end}/${stat.size}`,
+          "Accept-Ranges": "bytes",
+          "Cache-Control": "public, max-age=31536000, immutable",
+        },
+      });
+    }
+
+    const stream = createReadStream(matchPath);
+    return new NextResponse(Readable.toWeb(stream) as ReadableStream, {
       headers: {
         "Content-Type": contentType,
         "Content-Length": stat.size.toString(),
+        "Accept-Ranges": "bytes",
         "Cache-Control": "public, max-age=31536000, immutable",
       },
     });

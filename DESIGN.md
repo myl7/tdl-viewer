@@ -161,9 +161,15 @@
 渲染方式：
 
 - 图像：`<img>` 预览（限制最大宽高，点击可在新标签页打开原图）
-- 视频：`<video controls>`（支持在线打开/播放）
-- 音频：`<audio controls>`（支持在线打开/播放）
+- 视频：`<video controls>`（支持在线打开/播放，并可拖动进度条定位）
+- 音频：`<audio controls>`（支持在线打开/播放，并可拖动进度条定位）
 - 其他文件：仅提供下载按钮/链接（不做在线打开）
+
+媒体路由要求：
+
+- 附件下载路由需支持 HTTP `Range` 请求（返回 `206 Partial Content`）
+- 响应头需包含 `Accept-Ranges: bytes` 与正确的 `Content-Range`
+- 无 `Range` 请求时也应返回可流式读取内容，避免一次性整文件读入内存
 
 ---
 
@@ -263,6 +269,7 @@ type ViewMessage = {
 5. 文本处理：保留换行；优先按 `raw.Entities`（`Offset`/`Length`/`URL`）渲染超链接，实体区间不允许重叠；无效或重叠实体忽略，并对非实体区间执行 linkify。
 6. 可读性优先：消息卡片风格统一、间距接近 Telegram Web。
 7. 样式实现使用 Tailwind。
+8. 下载路由支持 `Range` 分段读取与流式返回，保证音视频可 seek（拖动定位）。
 
 ---
 
@@ -280,6 +287,7 @@ type ViewMessage = {
 - 存在有效 `raw.Entities` 时，非实体文本中的 URL 仍可被 linkify 并点击打开
 - 无有效 `raw.Entities` 时，文本中的 URL 仍可自动识别并点击打开
 - 图像可预览，视频/音频可在线打开与播放
+- 视频/音频在浏览器中可拖动进度条定位（seek）
 - 其他附件仅提供下载
 - `date` 时间显示正确（仅作为展示信息）
 - 消息右下角显示消息 ID，字体大小与时间一致
