@@ -1,36 +1,78 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# tdl-viewer
 
-## Getting Started
+Telegram-like viewer for Telegram tdl chat exports and downloaded media
 
-First, run the development server:
+## Features
+
+- **Message browsing** — displays messages in a chat-bubble layout sorted by message ID (newest at bottom)
+- **Infinite scroll** — starts with the latest messages; scroll up to load older batches incrementally
+- **Text rendering** — preserves newlines; renders hyperlinks from `raw.Entities` (Offset/Length/URL), with automatic URL detection (linkify) for remaining text
+- **Image preview** — inline thumbnails with click-to-zoom (powered by `react-medium-image-zoom`); close via backdrop click or `Esc`
+- **Video & audio playback** — native `<video>` / `<audio>` controls with full seek support (HTTP Range requests)
+- **Other files** — download link for non-media attachments
+- **Message metadata** — each bubble shows formatted timestamp, message ID (`#id`), and a "Raw" button to inspect the raw JSON
+
+### Supported media formats
+
+| Type  | Extensions                      |
+| ----- | ------------------------------- |
+| Image | jpg, jpeg, png, gif, webp, bmp  |
+| Video | mp4, webm, mov, mkv             |
+| Audio | mp3, m4a, aac, wav, ogg, flac   |
+| File  | everything else (download only) |
+
+## Getting started
+
+### 1. Export messages
+
+Export messages from a target chat/channel (`CHAT` can be username, link, or ID):
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+tdl chat export -c CHAT --all --with-content --raw -o tdl-export.json
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+> `tdl chat export` by default exports media messages only. The flags `--all --with-content --raw` include non-media messages, text content, and raw entities needed by this viewer.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### 2. Download attachments
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+tdl dl -f tdl-export.json -d downloads
+```
 
-## Learn More
+### 3. Place files in project root
 
-To learn more about Next.js, take a look at the following resources:
+- `tdl-export.json` → project root
+- Downloaded media → `downloads/`
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+> Attachments are resolved by `{channel_id}_{msg_id}_` prefix, not exact filename. This handles cases where `tdl dl` renames files (e.g. replacing spaces with underscores).
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### 4. Run the viewer
 
-## Deploy on Vercel
+```bash
+pnpm install
+pnpm dev
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Open http://localhost:3000.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Project structure
+
+```
+tdl-export.json          # chat export metadata (place here)
+downloads/               # downloaded attachment files (place here)
+app/
+  page.tsx               # server entry — loads JSON
+  client-page.tsx        # client-side infinite scroll & rendering
+  components/
+    message-bubble.tsx   # single message bubble component
+  downloads/
+    [...path]/route.ts   # attachment streaming route (Range support)
+lib/
+  tdl.ts                 # JSON parsing, message transform, media type detection
+```
+
+## Limitations
+
+- Designed for **local offline browsing** only — no authentication or access control
+- Single channel per deployment (one `tdl-export.json` at a time)
+- No message editing, replying, searching, or real-time sync
