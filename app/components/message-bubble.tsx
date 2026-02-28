@@ -102,27 +102,18 @@ function MediaContent({ message }: { message: ViewMessage }) {
       );
     case "audio":
       return (
-        <div className="mt-2 flex items-center gap-2 bg-[#f0f4f8] rounded-lg p-2">
-          <div className="w-10 h-10 rounded-full bg-[#3390ec] flex items-center justify-center shrink-0">
-            <svg
-              className="w-5 h-5 text-white"
-              fill="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-            </svg>
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-xs text-gray-500 truncate">
+        <div className="mt-1 w-full">
+          {message.originalFileName && (
+            <p className="text-xs text-gray-500 truncate mb-1">
               {message.originalFileName}
             </p>
-            <audio
-              src={message.fileUrl}
-              controls
-              preload="metadata"
-              className="w-full h-8 mt-1"
-            />
-          </div>
+          )}
+          <audio
+            src={message.fileUrl}
+            controls
+            preload="metadata"
+            className="w-full h-8"
+          />
         </div>
       );
     case "file":
@@ -170,6 +161,8 @@ export function MessageBubble({ message }: MessageBubbleProps) {
     <div className="flex mb-1 px-1">
       <div
         className={`relative max-w-[85%] sm:max-w-[65%] rounded-xl shadow-sm ${
+          isMediaOnly && message.mediaKind === "audio" ? "w-full" : ""
+        } ${
           isMediaOnly && message.mediaKind === "image"
             ? "bg-transparent overflow-hidden"
             : "bg-white px-3 py-1.5"
