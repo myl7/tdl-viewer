@@ -1,46 +1,46 @@
 // ---- Data Types ----
 
 export type ExportMessage = {
-  id: number;
-  type: "message";
-  file?: string;
-  date: number;
-  text?: string;
-  raw?: {
-    Entities?: Array<{
-      Offset?: number;
-      Length?: number;
-      URL?: string;
-    }> | null;
-  };
+    id: number;
+    type: "message";
+    file?: string;
+    date: number;
+    text?: string;
+    raw?: {
+        Entities?: Array<{
+            Offset?: number;
+            Length?: number;
+            URL?: string;
+        }> | null;
+    };
 };
 
 export type ExportData = {
-  id: number;
-  messages: ExportMessage[];
+    id: number;
+    messages: ExportMessage[];
 };
 
 export type MediaKind = "image" | "video" | "audio" | "file" | "none";
 
 export type Entity = {
-  offset: number;
-  length: number;
-  url: string;
+    offset: number;
+    length: number;
+    url: string;
 };
 
 export type ViewMessage = {
-  channelId: number;
-  msgId: number;
-  date: number;
-  timeText: string;
-  text?: string;
-  entities?: Entity[];
-  originalFileName?: string;
-  storageFileName?: string;
-  fileUrl?: string;
-  mediaKind: MediaKind;
-  downloadable: boolean;
-  raw?: Record<string, unknown>;
+    channelId: number;
+    msgId: number;
+    date: number;
+    timeText: string;
+    text?: string;
+    entities?: Entity[];
+    originalFileName?: string;
+    storageFileName?: string;
+    fileUrl?: string;
+    mediaKind: MediaKind;
+    downloadable: boolean;
+    raw?: Record<string, unknown>;
 };
 
 // ---- Constants ----
@@ -54,28 +54,28 @@ const AUDIO_EXTS = new Set(["mp3", "m4a", "aac", "wav", "ogg", "flac"]);
 // ---- Helpers ----
 
 export function getMediaKind(fileName: string): MediaKind {
-  if (!fileName) return "none";
-  const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
-  if (IMAGE_EXTS.has(ext)) return "image";
-  if (VIDEO_EXTS.has(ext)) return "video";
-  if (AUDIO_EXTS.has(ext)) return "audio";
-  return "file";
+    if (!fileName) return "none";
+    const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
+    if (IMAGE_EXTS.has(ext)) return "image";
+    if (VIDEO_EXTS.has(ext)) return "video";
+    if (AUDIO_EXTS.has(ext)) return "audio";
+    return "file";
 }
 
 export function formatTime(unixSeconds: number): string {
-  const d = new Date(unixSeconds * 1000);
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  const hours = String(d.getHours()).padStart(2, "0");
-  const minutes = String(d.getMinutes()).padStart(2, "0");
-  return `${d.getFullYear()}-${month}-${day} ${hours}:${minutes}`;
+    const d = new Date(unixSeconds * 1000);
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    const hours = String(d.getHours()).padStart(2, "0");
+    const minutes = String(d.getMinutes()).padStart(2, "0");
+    return `${d.getFullYear()}-${month}-${day} ${hours}:${minutes}`;
 }
 
 export function formatDateGroup(unixSeconds: number): string {
-  const d = new Date(unixSeconds * 1000);
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${month}-${day}`;
+    const d = new Date(unixSeconds * 1000);
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${d.getFullYear()}-${month}-${day}`;
 }
 
 /**
@@ -83,40 +83,36 @@ export function formatDateGroup(unixSeconds: number): string {
  * Messages are sorted by id ascending (oldest first).
  */
 export function processMessages(data: ExportData): ViewMessage[] {
-  const channelId = data.id;
+    const channelId = data.id;
 
-  const sorted = [...data.messages]
-    .filter((m) => m.type === "message")
-    .sort((a, b) => a.id - b.id);
+    const sorted = [...data.messages]
+        .filter((m) => m.type === "message")
+        .sort((a, b) => a.id - b.id);
 
-  return sorted.map((msg) => {
-    const hasFile = !!msg.file;
-    const mediaKind = hasFile ? getMediaKind(msg.file!) : "none";
-    const storageFileName = hasFile
-      ? `${channelId}_${msg.id}_${msg.file}`
-      : undefined;
-    const fileUrl = hasFile
-      ? `/${ATTACHMENTS_BASE_PATH}/${channelId}_${msg.id}`
-      : undefined;
+    return sorted.map((msg) => {
+        const hasFile = !!msg.file;
+        const mediaKind = hasFile ? getMediaKind(msg.file!) : "none";
+        const storageFileName = hasFile ? `${channelId}_${msg.id}_${msg.file}` : undefined;
+        const fileUrl = hasFile ? `/${ATTACHMENTS_BASE_PATH}/${channelId}_${msg.id}` : undefined;
 
-    // Extract valid entities
-    const entities = extractValidEntities(msg);
+        // Extract valid entities
+        const entities = extractValidEntities(msg);
 
-    return {
-      channelId,
-      msgId: msg.id,
-      date: msg.date,
-      timeText: formatTime(msg.date),
-      text: msg.text || undefined,
-      entities: entities.length > 0 ? entities : undefined,
-      originalFileName: hasFile ? msg.file : undefined,
-      storageFileName,
-      fileUrl,
-      mediaKind,
-      downloadable: hasFile,
-      raw: msg.raw ?? undefined,
-    };
-  });
+        return {
+            channelId,
+            msgId: msg.id,
+            date: msg.date,
+            timeText: formatTime(msg.date),
+            text: msg.text || undefined,
+            entities: entities.length > 0 ? entities : undefined,
+            originalFileName: hasFile ? msg.file : undefined,
+            storageFileName,
+            fileUrl,
+            mediaKind,
+            downloadable: hasFile,
+            raw: msg.raw ?? undefined,
+        };
+    });
 }
 
 // ---- Entity extraction ----
@@ -125,68 +121,68 @@ export function processMessages(data: ExportData): ViewMessage[] {
  * Extract valid entities from a message, sorted by offset, with overlaps removed.
  */
 function extractValidEntities(msg: ExportMessage): Entity[] {
-  const text = msg.text;
-  const rawEntities = msg.raw?.Entities;
-  if (!text || !rawEntities || !Array.isArray(rawEntities)) return [];
+    const text = msg.text;
+    const rawEntities = msg.raw?.Entities;
+    if (!text || !rawEntities || !Array.isArray(rawEntities)) return [];
 
-  // Filter to only valid entities
-  const valid: Entity[] = [];
-  for (const e of rawEntities) {
-    if (
-      typeof e.Offset === "number" &&
-      e.Offset >= 0 &&
-      typeof e.Length === "number" &&
-      e.Length > 0 &&
-      typeof e.URL === "string" &&
-      e.URL.length > 0 &&
-      e.Offset + e.Length <= text.length
-    ) {
-      valid.push({ offset: e.Offset, length: e.Length, url: e.URL });
+    // Filter to only valid entities
+    const valid: Entity[] = [];
+    for (const e of rawEntities) {
+        if (
+            typeof e.Offset === "number" &&
+            e.Offset >= 0 &&
+            typeof e.Length === "number" &&
+            e.Length > 0 &&
+            typeof e.URL === "string" &&
+            e.URL.length > 0 &&
+            e.Offset + e.Length <= text.length
+        ) {
+            valid.push({ offset: e.Offset, length: e.Length, url: e.URL });
+        }
     }
-  }
 
-  // Sort by offset ascending
-  valid.sort((a, b) => a.offset - b.offset);
+    // Sort by offset ascending
+    valid.sort((a, b) => a.offset - b.offset);
 
-  // Remove overlapping entities (keep earlier ones)
-  const result: Entity[] = [];
-  let lastEnd = 0;
-  for (const ent of valid) {
-    if (ent.offset < lastEnd) continue; // overlaps with previous
-    result.push(ent);
-    lastEnd = ent.offset + ent.length;
-  }
+    // Remove overlapping entities (keep earlier ones)
+    const result: Entity[] = [];
+    let lastEnd = 0;
+    for (const ent of valid) {
+        if (ent.offset < lastEnd) continue; // overlaps with previous
+        result.push(ent);
+        lastEnd = ent.offset + ent.length;
+    }
 
-  return result;
+    return result;
 }
 
 // ---- URL linkify ----
 
 const URL_REGEX =
-  /https?:\/\/(?:[^\s<>[\](){}'"，。！？；：、]+)(?<![.,;:!?)}\]'"。，！？；：、])/g;
+    /https?:\/\/(?:[^\s<>[\](){}'"，。！？；：、]+)(?<![.,;:!?)}\]'"。，！？；：、])/g;
 
 export type TextPart =
-  | { type: "text"; content: string }
-  | { type: "link"; text: string; url: string };
+    | { type: "text"; content: string }
+    | { type: "link"; text: string; url: string };
 
 function linkifyString(text: string): TextPart[] {
-  const parts: TextPart[] = [];
-  let lastIndex = 0;
+    const parts: TextPart[] = [];
+    let lastIndex = 0;
 
-  for (const match of text.matchAll(URL_REGEX)) {
-    const start = match.index!;
-    if (start > lastIndex) {
-      parts.push({ type: "text", content: text.slice(lastIndex, start) });
+    for (const match of text.matchAll(URL_REGEX)) {
+        const start = match.index!;
+        if (start > lastIndex) {
+            parts.push({ type: "text", content: text.slice(lastIndex, start) });
+        }
+        parts.push({ type: "link", text: match[0], url: match[0] });
+        lastIndex = start + match[0].length;
     }
-    parts.push({ type: "link", text: match[0], url: match[0] });
-    lastIndex = start + match[0].length;
-  }
 
-  if (lastIndex < text.length) {
-    parts.push({ type: "text", content: text.slice(lastIndex) });
-  }
+    if (lastIndex < text.length) {
+        parts.push({ type: "text", content: text.slice(lastIndex) });
+    }
 
-  return parts;
+    return parts;
 }
 
 /**
@@ -194,35 +190,32 @@ function linkifyString(text: string): TextPart[] {
  * - If entities are provided, render entity regions as links, then linkify the rest.
  * - If no entities, linkify the entire text.
  */
-export function renderTextParts(
-  text: string,
-  entities?: Entity[]
-): TextPart[] {
-  if (!entities || entities.length === 0) {
-    return linkifyString(text);
-  }
-
-  const parts: TextPart[] = [];
-  let cursor = 0;
-
-  for (const ent of entities) {
-    // Linkify text before this entity
-    if (ent.offset > cursor) {
-      parts.push(...linkifyString(text.slice(cursor, ent.offset)));
+export function renderTextParts(text: string, entities?: Entity[]): TextPart[] {
+    if (!entities || entities.length === 0) {
+        return linkifyString(text);
     }
-    // Render entity as a link
-    parts.push({
-      type: "link",
-      text: text.slice(ent.offset, ent.offset + ent.length),
-      url: ent.url,
-    });
-    cursor = ent.offset + ent.length;
-  }
 
-  // Linkify remaining text after last entity
-  if (cursor < text.length) {
-    parts.push(...linkifyString(text.slice(cursor)));
-  }
+    const parts: TextPart[] = [];
+    let cursor = 0;
 
-  return parts;
+    for (const ent of entities) {
+        // Linkify text before this entity
+        if (ent.offset > cursor) {
+            parts.push(...linkifyString(text.slice(cursor, ent.offset)));
+        }
+        // Render entity as a link
+        parts.push({
+            type: "link",
+            text: text.slice(ent.offset, ent.offset + ent.length),
+            url: ent.url,
+        });
+        cursor = ent.offset + ent.length;
+    }
+
+    // Linkify remaining text after last entity
+    if (cursor < text.length) {
+        parts.push(...linkifyString(text.slice(cursor)));
+    }
+
+    return parts;
 }

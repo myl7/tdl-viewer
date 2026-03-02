@@ -136,10 +136,10 @@
 `Entities` 渲染细则：
 
 - 仅处理同时满足以下条件的实体：
-  - `Offset` 为数字且 `Offset >= 0`
-  - `Length` 为数字且 `Length > 0`
-  - `URL` 为非空字符串
-  - `Offset + Length <= text.length`
+    - `Offset` 为数字且 `Offset >= 0`
+    - `Length` 为数字且 `Length > 0`
+    - `URL` 为非空字符串
+    - `Offset + Length <= text.length`
 - 不满足条件的实体直接忽略，避免渲染越界或异常。
 - 多个实体按 `Offset` 升序处理，实体区间不得重叠；与前一实体重叠的后续实体忽略。
 - 先按有效实体区间切分文本并渲染实体链接，再仅对剩余非实体区间做 linkify。
@@ -161,12 +161,12 @@
 渲染方式：
 
 - 图像：`<img>` 预览（限制最大宽高，点击后在 modal 蒙层中放大预览）
-  - 放大交互使用 `react-medium-image-zoom`
-  - 支持点击背景关闭与按 `Esc` 关闭
+    - 放大交互使用 `react-medium-image-zoom`
+    - 支持点击背景关闭与按 `Esc` 关闭
 - 视频：`<video controls>`（支持在线打开/播放，并可拖动进度条定位）
 - 音频：`<audio controls>`（支持在线打开/播放，并可拖动进度条定位）
-  - 音频消息气泡宽度策略与普通文字消息一致（遵循同一 `max-width` 规则）
-  - 音频播放器在气泡内使用 `width: 100%`，避免浏览器默认控件宽度导致可拖动区域过窄
+    - 音频消息气泡宽度策略与普通文字消息一致（遵循同一 `max-width` 规则）
+    - 音频播放器在气泡内使用 `width: 100%`，避免浏览器默认控件宽度导致可拖动区域过窄
 - 其他文件：仅提供下载按钮/链接（不做在线打开）
 
 媒体路由要求：
@@ -232,13 +232,13 @@ type ExportMessage = {
     file?: string;
     date: number;
     text?: string;
-  raw?: {
-    Entities?: Array<{
-      Offset?: number;
-      Length?: number;
-      URL?: string;
-    }> | null;
-  };
+    raw?: {
+        Entities?: Array<{
+            Offset?: number;
+            Length?: number;
+            URL?: string;
+        }> | null;
+    };
 };
 
 type ExportData = {
