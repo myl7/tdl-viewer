@@ -1,16 +1,16 @@
 # tdl-viewer
 
-Telegram-like viewer for tdl chat exports and downloaded media
+Telegram Web-style viewer for browsing multiple tdl chat exports with media playback
 
 ## Features
 
-- **Message browsing** — Telegram Web-style chat bubble layout, sorted by message ID with newest at the bottom
-- **Infinite scroll** — starts from the latest messages; scroll up to load older batches incrementally
-- **Rich text** — preserves newlines, renders hyperlinks from export entities, with automatic URL detection for remaining text
-- **Image preview** — inline thumbnails with click-to-zoom modal; close via backdrop click or `Esc`
-- **Video & audio playback** — native player controls with full seek support
-- **File download** — download link for non-media attachments
-- **Message metadata** — each bubble shows timestamp, message ID, and a Raw button to inspect the original JSON
+- Multi-channel support with a collapsible sidebar for switching between channels
+- Telegram Web-style chat bubble layout with infinite scroll
+- Rich text rendering with hyperlink entities and automatic URL detection
+- Inline image preview with click-to-zoom
+- Video and audio playback with seek support
+- File download for non-media attachments
+- Per-message Raw JSON inspector
 
 ### Supported media
 
@@ -31,18 +31,27 @@ Export messages from a target chat or channel (`CHAT` can be a username, link, o
 tdl chat export -c CHAT --all --with-content --raw -o tdl-export.json
 ```
 
-> The flags `--all --with-content --raw` include non-media messages, text content, and raw entities needed by the viewer.
-
 ### 2. Download attachments
 
 ```bash
 tdl dl -f tdl-export.json -d downloads
 ```
 
-### 3. Place files in the project root
+### 3. Organize channel data
 
-- `tdl-export.json` -- project root
-- Downloaded media -- `downloads/`
+Place each channel's export and downloads into a subdirectory under `channels/`:
+
+```
+channels/
+  my_channel/
+    tdl-export.json
+    downloads/
+  another_channel_@someid/
+    tdl-export.json
+    downloads/
+```
+
+Directory names follow the format `{channel_name}` or `{channel_name}_@{channel_str_id}`. The `_@{channel_str_id}` suffix is optional and will be displayed in the sidebar when present.
 
 ### 4. Run the viewer
 
@@ -55,19 +64,15 @@ Open http://localhost:3000.
 
 ## Config
 
-There are no configuration files. All data paths are fixed by convention:
+| Option         | Type            | Default    | Description                                             |
+| -------------- | --------------- | ---------- | ------------------------------------------------------- |
+| `CHANNELS_DIR` | Environment var | `channels` | Path to the directory containing channel subdirectories |
 
-| Path              | Description                        |
-| ----------------- | ---------------------------------- |
-| `tdl-export.json` | Chat export produced by `tdl`      |
-| `downloads/`      | Attachments downloaded by `tdl dl` |
-
-Attachments are matched by the `{channel_id}_{msg_id}_` prefix, so renamed files (e.g. spaces replaced with underscores by `tdl dl`) are still resolved correctly.
+Attachments are matched by the `{channel_id}_{msg_id}_` prefix, so renamed files (e.g. spaces replaced with underscores by `tdl dl`) are resolved correctly.
 
 ## Limitations
 
-- Designed for **local offline browsing** only -- no authentication or access control
-- Single channel per deployment (one `tdl-export.json` at a time)
+- Designed for local offline browsing only; no authentication or access control
 - No message editing, replying, searching, or real-time sync
 
 ## License

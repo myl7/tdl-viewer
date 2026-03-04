@@ -7,15 +7,35 @@
 - `chat export --with-content --all --raw`
 - `tdl dl -f a.json`
 
-目标是以接近 **Telegram Web** 的消息阅读方式，展示单个 channel 的历史消息，支持文本与多媒体消息浏览，并在超大消息量场景下保持可用性。
+目标是以接近 **Telegram Web** 的消息阅读方式，展示多个 channel 的历史消息，支持文本与多媒体消息浏览，并在超大消息量场景下保持可用性。
 
 ---
 
 ## 2. 输入数据与目录约定
 
-### 2.1 消息元数据
+### 2.1 频道目录结构
 
-项目根目录包含 `tdl-export.json`，格式如下：
+频道数据存放在 `channels/` 目录下（可通过环境变量 `CHANNELS_DIR` 配置路径，默认为 `channels`）。每个频道对应一个子目录，命名格式为：
+
+```
+{channel_name}[_@{channel_str_id}]
+```
+
+其中 `_@{channel_str_id}` 部分是可选的。例如：
+
+```
+channels/
+  my_channel/
+    tdl-export.json
+    downloads/
+  another_channel_@someid/
+    tdl-export.json
+    downloads/
+```
+
+### 2.2 消息元数据
+
+每个频道目录下包含 `tdl-export.json`，格式如下：
 
 ```json
 {
@@ -55,21 +75,21 @@
 - 每个实体可能包含 `Offset`、`Length`、`URL` 字段。
 - 字段可能缺失，只有同时具备 `Offset`、`Length`、`URL` 且值合法时，才用于超链接渲染。
 
-### 2.2 附件目录
+### 2.3 附件目录
 
 下载附件命名规则：
 
 - `{channel_id}_{msg_id}_{filename}`
 
-附件目录固定为 `downloads/`。
+附件目录位于每个频道目录下的 `downloads/` 子目录中。
 
-> **注意：文件名不可靠。** `tdl dl` 在保存文件时可能对原始文件名进行转换（如将空格替换为下划线），导致磁盘上的实际文件名与 `tdl-export.json` 中 `file` 字段记录的原始文件名不一致。因此不应依赖完整文件名来定位附件，而应使用 `{channel_id}_{msg_id}_` 作为唯一前缀在 `downloads/` 目录中查找匹配文件。
+> **注意：文件名不可靠。** `tdl dl` 在保存文件时可能对原始文件名进行转换（如将空格替换为下划线），导致磁盘上的实际文件名与 `tdl-export.json` 中 `file` 字段记录的原始文件名不一致。因此不应依赖完整文件名来定位附件，而应使用 `{channel_id}_{msg_id}_` 作为唯一前缀在对应频道的 `downloads/` 目录中查找匹配文件。
 
 ---
 
 ## 3. 需求目标（MVP）
 
-实现单个 channel 的消息展示界面，仿照 Telegram Web 阅读体验，支持以下消息形态：
+实现多频道消息展示界面，仿照 Telegram Web 阅读体验，支持以下消息形态：
 
 1. 纯文本消息
 2. 图像消息
@@ -86,7 +106,6 @@
 
 - 消息编辑、删除、转发、回复线程等交互
 - 登录、鉴权、多账号
-- 多频道管理
 - 复杂搜索、过滤、置顶、收藏
 - 实时同步与发送消息
 
@@ -96,19 +115,35 @@
 
 ## 4.1 布局
 
-采用 Telegram Web 风格的简化单栏布局（参考截图风格）：
+采用 Telegram Web 风格的双栏布局：
 
-- 顶部 Header：显示频道名称（可先用 channel ID）、消息总数
-- 主内容区：消息列表（按消息 `id` 升序）
+- 左侧侧边栏：频道列表，可收起
+- 右侧主区域：顶部 Header + 消息列表
+
+侧边栏：
+
+- 宽度 300px，可通过关闭按钮收起
+- 收起后 Header 出现菜单按钮可重新展开
+- 每个频道项显示：头像（频道名首字）、频道名称（主标题）、@channel_str_id（副标题，可选）、数字 channel_id 与消息数
+- 选中频道有高亮背景
+- 移动端点击频道后自动收起侧边栏，并有背景遮罩
+
+Header：
+
+- 显示当前选中频道名称、消息总数
+- 侧边栏收起时显示菜单按钮
+
+主内容区：
+
+- 消息列表（按消息 `id` 升序）
 - 消息气泡：左对齐、带时间戳
 
 滚动行为：
 
-- 首屏仅渲染“最新一批”消息
+- 首屏仅渲染”最新一批”消息
 - 用户向上滚动时按批次加载更早消息
 - 保持滚动体验平滑，避免一次渲染全部 DOM
-
-> 本期仅做“浏览器”体验，不实现复杂侧边栏和会话切换。
+- 切换频道时重置滚动位置到底部
 
 ## 4.2 消息渲染规则
 
@@ -188,10 +223,12 @@
 
 ## 5.2 数据读取策略
 
-由于 `tdl-export.json` 体积可接受，采用 **前端一次性加载 JSON + 前端分批渲染**：
+服务端启动时扫描 `CHANNELS_DIR`（环境变量，默认 `channels`）下的所有子目录，读取每个子目录的 `tdl-export.json`，将全部频道数据传递给客户端。
 
-- 在前端读取并解析 `tdl-export.json`
-- 前端预处理每条消息，生成可渲染结构
+客户端：
+
+- 一次性接收所有频道数据
+- 根据当前选中频道，预处理该频道消息，生成可渲染结构
 - 初始仅渲染最新一批消息，向上滚动时继续加载更早批次
 - 附件 URL 根据目录与命名规则拼接
 
@@ -199,27 +236,33 @@
 
 对于有附件的消息：
 
-- 前端生成的访问路径：`/{attachmentsBasePath}/{channel_id}_{msg_id}`
-- 后端路由收到请求后，以 `{channel_id}_{msg_id}_` 为前缀在 `downloads/` 目录中查找匹配的文件并返回
+- 前端生成的访问路径：`/{attachmentsBasePath}/{channelDirName}/{channel_id}_{msg_id}`
+- 后端路由收到请求后，在 `{CHANNELS_DIR}/{channelDirName}/downloads/` 目录中以 `{channel_id}_{msg_id}_` 为前缀查找匹配的文件并返回
 
-其中 `attachmentsBasePath` 固定为 `downloads`。
+其中 `attachmentsBasePath` 固定为 `downloads`，`channelDirName` 为频道目录名（URL 编码）。
 
-> 由于 `tdl dl` 保存的文件名可能与原始文件名不同（见 2.2 节），URL 中不包含文件名部分，仅通过前缀匹配来定位文件，确保无论文件名如何变化都能正确加载附件。
+> 由于 `tdl dl` 保存的文件名可能与原始文件名不同（见 2.3 节），URL 中不包含文件名部分，仅通过前缀匹配来定位文件，确保无论文件名如何变化都能正确加载附件。
 
 ## 5.3 建议目录结构
 
 ```text
 app/
-  page.tsx                # 主页面（单 channel）
-  client-page.tsx         # 客户端消息加载与无限滚动
+  page.tsx                # 主页面（扫描频道目录）
+  client-page.tsx         # 客户端多频道切换、消息加载与无限滚动
   globals.css
+  components/
+    message-bubble.tsx    # 消息气泡组件
+    sidebar.tsx           # 频道侧边栏组件
+  downloads/
+    [...path]/
+      route.ts            # 附件服务路由（支持 Range）
 lib/
-  tdl.ts                  # JSON 读取、消息预处理、媒体类型判断
-public/
-  downloads/              # 附件静态资源目录
+  tdl.ts                  # 类型定义、消息预处理、媒体类型判断
+channels/                 # 频道数据目录（可通过 CHANNELS_DIR 环境变量配置）
+  {channel_name}[_@{channel_str_id}]/
+    tdl-export.json
+    downloads/
 ```
-
-如附件不在 `public/` 下，可在 Next.js 中通过路由或复制脚本映射到可访问静态目录。
 
 ---
 
@@ -244,6 +287,18 @@ type ExportMessage = {
 type ExportData = {
     id: number;
     messages: ExportMessage[];
+};
+
+type ChannelMeta = {
+    dirName: string; // 完整目录名
+    channelName: string; // 从目录名解析的频道名
+    channelStrId?: string; // 从目录名解析的 @id（可选）
+    channelId: number; // 来自 tdl-export.json 的数字 ID
+    messageCount: number;
+};
+
+type ChannelData = ChannelMeta & {
+    data: ExportData;
 };
 
 type MediaKind = "image" | "video" | "audio" | "file" | "none";
@@ -281,7 +336,12 @@ type ViewMessage = {
 
 满足以下条件即视为本期完成：
 
-- 能读取 `tdl-export.json` 并正确展示频道消息
+- 能扫描 `channels/` 目录并加载所有频道数据
+- 侧边栏正确显示所有频道（名称、@id、数字 ID、消息数）
+- 点击侧边栏频道可切换消息区域
+- 侧边栏可收起和展开
+- 切换频道时滚动位置重置到底部
+- 能读取各频道的 `tdl-export.json` 并正确展示频道消息
 - 支持大消息量下的动态滚动加载（无限滚动）
 - 消息顺序按 `id` 正确排序
 - 加载方向为“初始最新一批 + 向上加载更早消息”
@@ -314,6 +374,5 @@ type ViewMessage = {
 - 时间分组（按天分隔）
 - 媒体画廊视图
 - 文本搜索
-- 多频道切换
 - 大数据量虚拟列表
 - 深色/浅色主题切换

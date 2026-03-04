@@ -4,7 +4,7 @@ import fs from "fs/promises";
 import { createReadStream } from "fs";
 import { Readable } from "stream";
 
-const DOWNLOADS_DIR = path.join(process.cwd(), "downloads");
+const CHANNELS_DIR = path.join(process.cwd(), process.env.CHANNELS_DIR || "channels");
 
 const MIME_TYPES: Record<string, string> = {
     // Images
@@ -37,25 +37,33 @@ export async function GET(
     { params }: { params: Promise<{ path: string[] }> },
 ) {
     const { path: segments } = await params;
-    const fileName = segments.join("/");
-    const filePath = path.join(DOWNLOADS_DIR, fileName);
+
+    // Expect at least 2 segments: [channelDirName, channelId_msgId]
+    if (segments.length < 2) {
+        return new NextResponse("Bad Request", { status: 400 });
+    }
+
+    const channelDirName = decodeURIComponent(segments[0]);
+    const fileName = segments.slice(1).join("/");
+
+    const downloadsDir = path.join(CHANNELS_DIR, channelDirName, "downloads");
 
     // Security: prevent directory traversal
-    const resolved = path.resolve(filePath);
-    if (!resolved.startsWith(DOWNLOADS_DIR)) {
+    const resolvedDownloads = path.resolve(downloadsDir);
+    if (!resolvedDownloads.startsWith(path.resolve(CHANNELS_DIR))) {
         return new NextResponse("Forbidden", { status: 403 });
     }
 
     // Find the file by unique prefix (channelId_msgId_)
     const prefix = fileName + "_";
     try {
-        const files = await fs.readdir(DOWNLOADS_DIR);
+        const files = await fs.readdir(downloadsDir);
         const match = files.find((f) => f.startsWith(prefix));
         if (!match) {
             return new NextResponse("Not Found", { status: 404 });
         }
 
-        const matchPath = path.join(DOWNLOADS_DIR, match);
+        const matchPath = path.join(downloadsDir, match);
         const stat = await fs.stat(matchPath);
         if (!stat.isFile()) {
             return new NextResponse("Not Found", { status: 404 });

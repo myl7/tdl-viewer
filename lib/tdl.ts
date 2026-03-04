@@ -20,6 +20,32 @@ export type ExportData = {
     messages: ExportMessage[];
 };
 
+/** Metadata about a channel parsed from its directory and JSON. */
+export type ChannelMeta = {
+    dirName: string;
+    channelName: string;
+    channelStrId?: string;
+    channelId: number;
+    messageCount: number;
+};
+
+/** Full channel data passed from server to client. */
+export type ChannelData = ChannelMeta & {
+    data: ExportData;
+};
+
+/** Parse "{channel_name}[_@{channel_str_id}]" directory name. */
+export function parseChannelDirName(dirName: string): {
+    channelName: string;
+    channelStrId?: string;
+} {
+    const match = dirName.match(/^(.+?)_@(.+)$/);
+    if (match) {
+        return { channelName: match[1], channelStrId: match[2] };
+    }
+    return { channelName: dirName };
+}
+
 export type MediaKind = "image" | "video" | "audio" | "file" | "none";
 
 export type Entity = {
@@ -82,7 +108,7 @@ export function formatDateGroup(unixSeconds: number): string {
  * Pre-process raw export messages into ViewMessage objects.
  * Messages are sorted by id ascending (oldest first).
  */
-export function processMessages(data: ExportData): ViewMessage[] {
+export function processMessages(data: ExportData, channelDirName: string): ViewMessage[] {
     const channelId = data.id;
 
     const sorted = [...data.messages]
@@ -93,7 +119,9 @@ export function processMessages(data: ExportData): ViewMessage[] {
         const hasFile = !!msg.file;
         const mediaKind = hasFile ? getMediaKind(msg.file!) : "none";
         const storageFileName = hasFile ? `${channelId}_${msg.id}_${msg.file}` : undefined;
-        const fileUrl = hasFile ? `/${ATTACHMENTS_BASE_PATH}/${channelId}_${msg.id}` : undefined;
+        const fileUrl = hasFile
+            ? `/${ATTACHMENTS_BASE_PATH}/${encodeURIComponent(channelDirName)}/${channelId}_${msg.id}`
+            : undefined;
 
         // Extract valid entities
         const entities = extractValidEntities(msg);
