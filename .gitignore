@@ -4,6 +4,7 @@
 
 # AI agents
 .claude/**/*.local.*
+/doc/plans
 
 # Data
 /channels

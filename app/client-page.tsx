@@ -43,8 +43,18 @@ export function ClientPage({ channels }: ClientPageProps) {
 
     // Reset loaded count when switching channels
     useEffect(() => {
+        const savedMsgId = localStorage.getItem(`tdl-scroll-${selectedChannel.channelId}`);
+        if (savedMsgId) {
+            const msgIndex = allMessages.findIndex((m) => String(m.msgId) === savedMsgId);
+            if (msgIndex !== -1) {
+                const needed = totalCount - msgIndex + BATCH_SIZE;
+                setLoadedCount(Math.min(needed, totalCount));
+                pendingRestoreRef.current = savedMsgId;
+                return;
+            }
+        }
         setLoadedCount(Math.min(BATCH_SIZE, totalCount));
-    }, [selectedChannel.channelId, totalCount]);
+    }, [selectedChannel.channelId, totalCount, allMessages]);
 
     const visibleMessages = useMemo(() => {
         const start = Math.max(0, totalCount - loadedCount);
@@ -55,6 +65,31 @@ export function ClientPage({ channels }: ClientPageProps) {
     const sentinelRef = useRef<HTMLDivElement>(null);
     const isLoadingRef = useRef(false);
     const prevScrollHeightRef = useRef(0);
+    const pendingRestoreRef = useRef<string | null>(null);
+
+    const saveScrollPosition = useCallback(
+        (channelId: number) => {
+            const container = scrollContainerRef.current;
+            if (!container) return;
+
+            const containerRect = container.getBoundingClientRect();
+            const elements = container.querySelectorAll<HTMLElement>("[data-msg-id]");
+
+            let lastVisibleMsgId: string | null = null;
+            for (const el of elements) {
+                const rect = el.getBoundingClientRect();
+                if (rect.top < containerRect.bottom) {
+                    lastVisibleMsgId = el.getAttribute("data-msg-id");
+                } else {
+                    break;
+                }
+            }
+            if (lastVisibleMsgId) {
+                localStorage.setItem(`tdl-scroll-${channelId}`, lastVisibleMsgId);
+            }
+        },
+        [],
+    );
 
     const hasMore = loadedCount < totalCount;
 
@@ -70,9 +105,24 @@ export function ClientPage({ channels }: ClientPageProps) {
         setLoadedCount((prev) => Math.min(prev + BATCH_SIZE, totalCount));
     }, [hasMore, totalCount]);
 
-    // Restore scroll position after loading older messages
+    // Restore scroll position after loading older messages, or scroll to saved position
     useEffect(() => {
         const container = scrollContainerRef.current;
+
+        if (pendingRestoreRef.current) {
+            requestAnimationFrame(() => {
+                if (!container) return;
+                const target = container.querySelector<HTMLElement>(
+                    `[data-msg-id="${pendingRestoreRef.current}"]`,
+                );
+                if (target) {
+                    target.scrollIntoView({ block: "start" });
+                }
+                pendingRestoreRef.current = null;
+            });
+            return;
+        }
+
         if (container && prevScrollHeightRef.current > 0) {
             const newScrollHeight = container.scrollHeight;
             const diff = newScrollHeight - prevScrollHeightRef.current;
@@ -82,8 +132,9 @@ export function ClientPage({ channels }: ClientPageProps) {
         isLoadingRef.current = false;
     }, [loadedCount]);
 
-    // Scroll to bottom on initial mount and channel switch
+    // Scroll to bottom on initial mount and channel switch (when no saved position)
     useEffect(() => {
+        if (pendingRestoreRef.current) return;
         requestAnimationFrame(() => {
             const container = scrollContainerRef.current;
             if (container) {
@@ -91,6 +142,37 @@ export function ClientPage({ channels }: ClientPageProps) {
             }
         });
     }, [selectedChannel.channelId]);
+
+    // Track whether user is near the bottom of the scroll container
+    const [isAtBottom, setIsAtBottom] = useState(true);
+    useEffect(() => {
+        const container = scrollContainerRef.current;
+        if (!container) return;
+
+        const handleScroll = () => {
+            const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
+            setIsAtBottom(distanceFromBottom < 200);
+        };
+
+        container.addEventListener("scroll", handleScroll, { passive: true });
+        return () => container.removeEventListener("scroll", handleScroll);
+    }, [selectedChannel.channelId]);
+
+    const scrollToBottom = useCallback(() => {
+        const container = scrollContainerRef.current;
+        if (container) {
+            container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+        }
+    }, []);
+
+    // Save scroll position on page unload
+    useEffect(() => {
+        const handleBeforeUnload = () => {
+            saveScrollPosition(selectedChannelId);
+        };
+        window.addEventListener("beforeunload", handleBeforeUnload);
+        return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+    }, [selectedChannelId, saveScrollPosition]);
 
     // IntersectionObserver for the sentinel at the top
     useEffect(() => {
@@ -133,13 +215,21 @@ export function ClientPage({ channels }: ClientPageProps) {
         return groups;
     }, [visibleMessages]);
 
+    const handleSelectChannel = useCallback(
+        (newChannelId: number) => {
+            saveScrollPosition(selectedChannelId);
+            setSelectedChannelId(newChannelId);
+        },
+        [selectedChannelId, saveScrollPosition],
+    );
+
     return (
         <div className="flex h-screen bg-[#8ba0b5]">
             {/* Sidebar */}
             <Sidebar
                 channels={channelMetas}
                 selectedChannelId={selectedChannelId}
-                onSelectChannel={setSelectedChannelId}
+                onSelectChannel={handleSelectChannel}
                 open={sidebarOpen}
                 onClose={() => setSidebarOpen(false)}
             />
@@ -189,39 +279,65 @@ export function ClientPage({ channels }: ClientPageProps) {
                 </header>
 
                 {/* Message list */}
-                <div
-                    ref={scrollContainerRef}
-                    className="flex-1 overflow-y-auto"
-                    style={{
-                        backgroundImage: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23000000' fill-opacity='0.03'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")`,
-                    }}
-                >
-                    <div className="max-w-3xl mx-auto px-2 sm:px-4 py-4">
-                        {/* Sentinel for infinite scroll (top) */}
-                        <div ref={sentinelRef} className="h-1" />
+                <div className="relative flex-1 min-h-0">
+                    <div
+                        ref={scrollContainerRef}
+                        className="h-full overflow-y-auto"
+                        style={{
+                            backgroundImage: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23000000' fill-opacity='0.03'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")`,
+                        }}
+                    >
+                        <div className="max-w-3xl mx-auto px-2 sm:px-4 py-4">
+                            {/* Sentinel for infinite scroll (top) */}
+                            <div ref={sentinelRef} className="h-1" />
 
-                        {hasMore && (
-                            <div className="text-center py-3">
-                                <span className="text-xs text-white/60 bg-black/10 rounded-full px-3 py-1">
-                                    Loading older messages...
-                                </span>
-                            </div>
-                        )}
-
-                        {groupedMessages.map((group) => (
-                            <Fragment key={group.date}>
-                                <div className="flex justify-center my-3">
-                                    <span className="text-xs text-white bg-black/20 rounded-full px-3 py-1 backdrop-blur-sm">
-                                        {group.date}
+                            {hasMore && (
+                                <div className="text-center py-3">
+                                    <span className="text-xs text-white/60 bg-black/10 rounded-full px-3 py-1">
+                                        Loading older messages...
                                     </span>
                                 </div>
+                            )}
 
-                                {group.messages.map((msg) => (
-                                    <MessageBubble key={msg.msgId} message={msg} />
-                                ))}
-                            </Fragment>
-                        ))}
+                            {groupedMessages.map((group) => (
+                                <Fragment key={group.date}>
+                                    <div className="flex justify-center my-3">
+                                        <span className="text-xs text-white bg-black/20 rounded-full px-3 py-1 backdrop-blur-sm">
+                                            {group.date}
+                                        </span>
+                                    </div>
+
+                                    {group.messages.map((msg) => (
+                                        <div key={msg.msgId} data-msg-id={msg.msgId}>
+                                            <MessageBubble message={msg} />
+                                        </div>
+                                    ))}
+                                </Fragment>
+                            ))}
+                        </div>
                     </div>
+
+                    {/* Scroll to bottom button */}
+                    {!isAtBottom && (
+                        <button
+                            onClick={scrollToBottom}
+                            className="absolute bottom-4 right-4 w-10 h-10 rounded-full bg-white/90 shadow-lg flex items-center justify-center cursor-pointer hover:bg-white transition-colors"
+                        >
+                            <svg
+                                className="w-5 h-5 text-[#517da2]"
+                                fill="none"
+                                stroke="currentColor"
+                                viewBox="0 0 24 24"
+                            >
+                                <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth={2}
+                                    d="M19 14l-7 7m0 0l-7-7m7 7V3"
+                                />
+                            </svg>
+                        </button>
+                    )}
                 </div>
             </div>
         </div>
