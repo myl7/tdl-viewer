@@ -20,6 +20,14 @@ export type ExportData = {
     messages: ExportMessage[];
 };
 
+/** API response for paginated messages. */
+export type MessagesResponse = {
+    channelId: number;
+    messages: ExportMessage[];
+    hasMore: boolean;
+    oldestId: number | null;
+};
+
 /** Metadata about a channel parsed from its directory and JSON. */
 export type ChannelMeta = {
     dirName: string;
@@ -27,11 +35,6 @@ export type ChannelMeta = {
     channelStrId?: string;
     channelId: number;
     messageCount: number;
-};
-
-/** Full channel data passed from server to client. */
-export type ChannelData = ChannelMeta & {
-    data: ExportData;
 };
 
 /** Parse "{channel_name}[_@{channel_str_id}]" directory name. */

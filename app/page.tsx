@@ -1,4 +1,4 @@
-import { ExportData, ChannelData, parseChannelDirName } from "@/lib/tdl";
+import { ExportData, ChannelMeta, parseChannelDirName } from "@/lib/tdl";
 import { ClientPage } from "./client-page";
 
 export default async function Home() {
@@ -7,7 +7,7 @@ export default async function Home() {
 
     const channelsDir = path.join(process.cwd(), process.env.CHANNELS_DIR || "channels");
 
-    let channels: ChannelData[] = [];
+    let channels: ChannelMeta[] = [];
     try {
         const entries = await fs.readdir(channelsDir, { withFileTypes: true });
         const dirs = entries.filter((e) => e.isDirectory());
@@ -26,15 +26,14 @@ export default async function Home() {
                         channelStrId,
                         channelId: data.id,
                         messageCount: data.messages.length,
-                        data,
-                    } as ChannelData;
+                    } as ChannelMeta;
                 } catch {
                     return null;
                 }
             }),
         );
 
-        channels = results.filter((c): c is ChannelData => c !== null);
+        channels = results.filter((c): c is ChannelMeta => c !== null);
         channels.sort((a, b) => a.channelName.localeCompare(b.channelName));
     } catch {
         // channels dir missing or unreadable

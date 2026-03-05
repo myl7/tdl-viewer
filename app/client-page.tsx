@@ -1,60 +1,58 @@
 "use client";
 
 import { useRef, useState, useEffect, useCallback, useMemo, Fragment } from "react";
-import { ChannelData, ChannelMeta, ViewMessage, processMessages, formatDateGroup } from "@/lib/tdl";
+import { ChannelMeta, ExportMessage, ViewMessage, processMessages, formatDateGroup } from "@/lib/tdl";
 import { MessageBubble } from "./components/message-bubble";
 import { Sidebar } from "./components/sidebar";
 
-const BATCH_SIZE = 50;
+const BATCH_SIZE = 50; // how many messages to render at once (local)
+const FETCH_LIMIT = 100; // how many messages to fetch per API call
+
+type ChannelCache = {
+    messages: ViewMessage[];
+    hasMore: boolean;
+    oldestId: number | null;
+    loading: boolean;
+};
 
 interface ClientPageProps {
-    channels: ChannelData[];
+    channels: ChannelMeta[];
+}
+
+async function fetchMessages(
+    dirName: string,
+    before?: number | null,
+    limit: number = FETCH_LIMIT,
+): Promise<{ channelId: number; messages: ExportMessage[]; hasMore: boolean; oldestId: number | null }> {
+    const params = new URLSearchParams();
+    if (before != null) params.set("before", String(before));
+    params.set("limit", String(limit));
+    const url = `/api/channels/${encodeURIComponent(dirName)}/messages?${params.toString()}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`Failed to fetch messages: ${res.status}`);
+    return res.json();
 }
 
 export function ClientPage({ channels }: ClientPageProps) {
     const [selectedChannelId, setSelectedChannelId] = useState(channels[0].channelId);
     const [sidebarOpen, setSidebarOpen] = useState(true);
 
+    // Per-channel caches: Map<channelId, ChannelCache>
+    const [channelCaches, setChannelCaches] = useState<Map<number, ChannelCache>>(new Map());
+
+    // How many messages from the tail of the cache to render
+    const [loadedCount, setLoadedCount] = useState(0);
+
     const selectedChannel = useMemo(
         () => channels.find((c) => c.channelId === selectedChannelId) ?? channels[0],
         [channels, selectedChannelId],
     );
 
-    const channelMetas: ChannelMeta[] = useMemo(
-        () =>
-            channels.map((c) => ({
-                dirName: c.dirName,
-                channelName: c.channelName,
-                channelStrId: c.channelStrId,
-                channelId: c.channelId,
-                messageCount: c.messageCount,
-            })),
-        [channels],
-    );
-
-    // Process all messages once per channel switch
-    const allMessages = useMemo(
-        () => processMessages(selectedChannel.data, selectedChannel.dirName),
-        [selectedChannel],
-    );
+    const cache = channelCaches.get(selectedChannelId);
+    const allMessages = cache?.messages ?? [];
     const totalCount = allMessages.length;
-
-    const [loadedCount, setLoadedCount] = useState(() => Math.min(BATCH_SIZE, totalCount));
-
-    // Reset loaded count when switching channels
-    useEffect(() => {
-        const savedMsgId = localStorage.getItem(`tdl-scroll-${selectedChannel.channelId}`);
-        if (savedMsgId) {
-            const msgIndex = allMessages.findIndex((m) => String(m.msgId) === savedMsgId);
-            if (msgIndex !== -1) {
-                const needed = totalCount - msgIndex + BATCH_SIZE;
-                setLoadedCount(Math.min(needed, totalCount));
-                pendingRestoreRef.current = savedMsgId;
-                return;
-            }
-        }
-        setLoadedCount(Math.min(BATCH_SIZE, totalCount));
-    }, [selectedChannel.channelId, totalCount, allMessages]);
+    const serverHasMore = cache?.hasMore ?? true;
+    const isChannelLoading = cache?.loading ?? false;
 
     const visibleMessages = useMemo(() => {
         const start = Math.max(0, totalCount - loadedCount);
@@ -66,6 +64,162 @@ export function ClientPage({ channels }: ClientPageProps) {
     const isLoadingRef = useRef(false);
     const prevScrollHeightRef = useRef(0);
     const pendingRestoreRef = useRef<string | null>(null);
+    // Track which channel we're currently restoring scroll for, to avoid stale async work
+    const restoreChannelRef = useRef<number | null>(null);
+
+    // Helper: update a single channel's cache entry
+    const updateCache = useCallback(
+        (channelId: number, updater: (prev: ChannelCache) => ChannelCache) => {
+            setChannelCaches((prev) => {
+                const existing = prev.get(channelId) ?? {
+                    messages: [],
+                    hasMore: true,
+                    oldestId: null,
+                    loading: false,
+                };
+                const next = new Map(prev);
+                next.set(channelId, updater(existing));
+                return next;
+            });
+        },
+        [],
+    );
+
+    // Fetch the newest chunk for a channel and optionally restore scroll
+    const initChannel = useCallback(
+        async (channelId: number) => {
+            const meta = channels.find((c) => c.channelId === channelId);
+            if (!meta) return;
+
+            // Mark loading
+            updateCache(channelId, (c) => ({ ...c, loading: true }));
+
+            try {
+                const result = await fetchMessages(meta.dirName);
+                const processed = processMessages(
+                    { id: result.channelId, messages: result.messages },
+                    meta.dirName,
+                );
+
+                updateCache(channelId, () => ({
+                    messages: processed,
+                    hasMore: result.hasMore,
+                    oldestId: result.oldestId,
+                    loading: false,
+                }));
+
+                // Set loadedCount for initial display
+                const savedMsgId = localStorage.getItem(`tdl-scroll-${channelId}`);
+                if (savedMsgId) {
+                    const msgIndex = processed.findIndex((m) => String(m.msgId) === savedMsgId);
+                    if (msgIndex !== -1) {
+                        const needed = processed.length - msgIndex + BATCH_SIZE;
+                        setLoadedCount(Math.min(needed, processed.length));
+                        pendingRestoreRef.current = savedMsgId;
+                        return;
+                    }
+                    // savedMsgId not found in this chunk; need to fetch older chunks
+                    if (result.hasMore) {
+                        restoreChannelRef.current = channelId;
+                        await restoreScrollByFetching(
+                            meta,
+                            channelId,
+                            savedMsgId,
+                            processed,
+                            result.hasMore,
+                            result.oldestId,
+                        );
+                        return;
+                    }
+                }
+                // No saved position or no more data: show newest batch
+                setLoadedCount(Math.min(BATCH_SIZE, processed.length));
+            } catch (err) {
+                console.error("Failed to load channel:", err);
+                updateCache(channelId, (c) => ({ ...c, loading: false }));
+            }
+        },
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [channels, updateCache],
+    );
+
+    // Fetch older chunks until we find the saved message ID
+    const restoreScrollByFetching = useCallback(
+        async (
+            meta: ChannelMeta,
+            channelId: number,
+            savedMsgId: string,
+            currentMessages: ViewMessage[],
+            currentHasMore: boolean,
+            currentOldestId: number | null,
+        ) => {
+            let accumulated = currentMessages;
+            let hasMore = currentHasMore;
+            let oldestId = currentOldestId;
+
+            while (hasMore) {
+                // Check if another channel was selected, abort
+                if (restoreChannelRef.current !== channelId) return;
+
+                const result = await fetchMessages(meta.dirName, oldestId);
+                const processed = processMessages(
+                    { id: result.channelId, messages: result.messages },
+                    meta.dirName,
+                );
+
+                accumulated = [...processed, ...accumulated];
+                hasMore = result.hasMore;
+                oldestId = result.oldestId;
+
+                // Update cache with accumulated messages
+                updateCache(channelId, () => ({
+                    messages: accumulated,
+                    hasMore,
+                    oldestId,
+                    loading: false,
+                }));
+
+                // Check if saved message is now in the accumulated set
+                const msgIndex = accumulated.findIndex((m) => String(m.msgId) === savedMsgId);
+                if (msgIndex !== -1) {
+                    const needed = accumulated.length - msgIndex + BATCH_SIZE;
+                    setLoadedCount(Math.min(needed, accumulated.length));
+                    pendingRestoreRef.current = savedMsgId;
+                    restoreChannelRef.current = null;
+                    return;
+                }
+            }
+
+            // Exhausted all messages without finding saved ID; show newest
+            restoreChannelRef.current = null;
+            setLoadedCount(Math.min(BATCH_SIZE, accumulated.length));
+        },
+        [updateCache],
+    );
+
+    // On channel selection change: load from cache or fetch
+    useEffect(() => {
+        const existing = channelCaches.get(selectedChannelId);
+        if (existing && existing.messages.length > 0) {
+            // Use cached messages, restore scroll
+            const savedMsgId = localStorage.getItem(`tdl-scroll-${selectedChannelId}`);
+            if (savedMsgId) {
+                const msgIndex = existing.messages.findIndex((m) => String(m.msgId) === savedMsgId);
+                if (msgIndex !== -1) {
+                    const needed = existing.messages.length - msgIndex + BATCH_SIZE;
+                    setLoadedCount(Math.min(needed, existing.messages.length));
+                    pendingRestoreRef.current = savedMsgId;
+                    return;
+                }
+            }
+            setLoadedCount(Math.min(BATCH_SIZE, existing.messages.length));
+        } else {
+            // No cache: fetch
+            setLoadedCount(0);
+            initChannel(selectedChannelId);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [selectedChannelId]);
 
     const saveScrollPosition = useCallback(
         (channelId: number) => {
@@ -91,19 +245,57 @@ export function ClientPage({ channels }: ClientPageProps) {
         [],
     );
 
-    const hasMore = loadedCount < totalCount;
+    // Whether there are more local messages to show, or more on the server
+    const hasMoreLocal = loadedCount < totalCount;
+    const hasMore = hasMoreLocal || serverHasMore;
 
     const loadMore = useCallback(() => {
         if (isLoadingRef.current || !hasMore) return;
-        isLoadingRef.current = true;
 
         const container = scrollContainerRef.current;
         if (container) {
             prevScrollHeightRef.current = container.scrollHeight;
         }
 
-        setLoadedCount((prev) => Math.min(prev + BATCH_SIZE, totalCount));
-    }, [hasMore, totalCount]);
+        if (hasMoreLocal) {
+            // Show more from local cache
+            isLoadingRef.current = true;
+            setLoadedCount((prev) => Math.min(prev + BATCH_SIZE, totalCount));
+        } else if (serverHasMore) {
+            // Fetch next chunk from API
+            isLoadingRef.current = true;
+            const meta = channels.find((c) => c.channelId === selectedChannelId);
+            if (!meta) return;
+            const currentOldestId = channelCaches.get(selectedChannelId)?.oldestId ?? null;
+
+            fetchMessages(meta.dirName, currentOldestId).then((result) => {
+                const processed = processMessages(
+                    { id: result.channelId, messages: result.messages },
+                    meta.dirName,
+                );
+
+                setChannelCaches((prev) => {
+                    const existing = prev.get(selectedChannelId);
+                    if (!existing) return prev;
+                    const merged = [...processed, ...existing.messages];
+                    const next = new Map(prev);
+                    next.set(selectedChannelId, {
+                        messages: merged,
+                        hasMore: result.hasMore,
+                        oldestId: result.oldestId,
+                        loading: false,
+                    });
+                    return next;
+                });
+
+                // Increase loadedCount by the number of new messages
+                setLoadedCount((prev) => prev + processed.length);
+            }).catch((err) => {
+                console.error("Failed to load more messages:", err);
+                isLoadingRef.current = false;
+            });
+        }
+    }, [hasMore, hasMoreLocal, serverHasMore, totalCount, channels, selectedChannelId, channelCaches]);
 
     // Restore scroll position after loading older messages, or scroll to saved position
     useEffect(() => {
@@ -135,13 +327,14 @@ export function ClientPage({ channels }: ClientPageProps) {
     // Scroll to bottom on initial mount and channel switch (when no saved position)
     useEffect(() => {
         if (pendingRestoreRef.current) return;
+        if (isChannelLoading) return;
         requestAnimationFrame(() => {
             const container = scrollContainerRef.current;
             if (container) {
                 container.scrollTop = container.scrollHeight;
             }
         });
-    }, [selectedChannel.channelId]);
+    }, [selectedChannelId, isChannelLoading]);
 
     // Track whether user is near the bottom of the scroll container
     const [isAtBottom, setIsAtBottom] = useState(true);
@@ -156,7 +349,7 @@ export function ClientPage({ channels }: ClientPageProps) {
 
         container.addEventListener("scroll", handleScroll, { passive: true });
         return () => container.removeEventListener("scroll", handleScroll);
-    }, [selectedChannel.channelId]);
+    }, [selectedChannelId]);
 
     const scrollToBottom = useCallback(() => {
         const container = scrollContainerRef.current;
@@ -227,7 +420,7 @@ export function ClientPage({ channels }: ClientPageProps) {
         <div className="flex h-screen bg-[#8ba0b5]">
             {/* Sidebar */}
             <Sidebar
-                channels={channelMetas}
+                channels={channels}
                 selectedChannelId={selectedChannelId}
                 onSelectChannel={handleSelectChannel}
                 open={sidebarOpen}
@@ -273,7 +466,7 @@ export function ClientPage({ channels }: ClientPageProps) {
                             {selectedChannel.channelName}
                         </h1>
                         <p className="text-xs text-blue-100 opacity-80">
-                            {totalCount.toLocaleString()} messages
+                            {selectedChannel.messageCount.toLocaleString()} messages
                         </p>
                     </div>
                 </header>
@@ -291,7 +484,15 @@ export function ClientPage({ channels }: ClientPageProps) {
                             {/* Sentinel for infinite scroll (top) */}
                             <div ref={sentinelRef} className="h-1" />
 
-                            {hasMore && (
+                            {isChannelLoading && totalCount === 0 && (
+                                <div className="text-center py-12">
+                                    <span className="text-sm text-white/70 bg-black/10 rounded-full px-4 py-2">
+                                        Loading messages...
+                                    </span>
+                                </div>
+                            )}
+
+                            {hasMore && !isChannelLoading && (
                                 <div className="text-center py-3">
                                     <span className="text-xs text-white/60 bg-black/10 rounded-full px-3 py-1">
                                         Loading older messages...
