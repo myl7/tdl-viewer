@@ -1,0 +1,1 @@
+- Mustn't read any file in ./channels.
