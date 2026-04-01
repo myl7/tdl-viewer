@@ -155,6 +155,11 @@ export function MessageBubble({ message }: MessageBubbleProps) {
     const hasText = !!message.text;
     const hasMedia = message.mediaKind !== "none" && !!message.fileUrl;
     const isMediaOnly = hasMedia && !hasText;
+    const isImageOnly = isMediaOnly && message.mediaKind === "image";
+
+    const footerPillClass = isImageOnly
+        ? "text-white bg-black/40 rounded px-1.5 py-0.5"
+        : "text-gray-400";
 
     return (
         <div className="flex mb-1 px-1">
@@ -162,48 +167,30 @@ export function MessageBubble({ message }: MessageBubbleProps) {
                 className={`relative max-w-[85%] sm:max-w-[65%] rounded-xl shadow-sm ${
                     isMediaOnly && message.mediaKind === "audio" ? "w-full" : ""
                 } ${
-                    isMediaOnly && message.mediaKind === "image"
+                    isImageOnly
                         ? "bg-transparent overflow-hidden"
                         : "bg-white px-3 py-1.5"
                 }`}
             >
-                {/* Text */}
                 {hasText && <TextContent text={message.text!} entities={message.entities} />}
-
-                {/* Media / File */}
                 {hasMedia && <MediaContent message={message} />}
 
-                {/* Footer: time, message ID, raw button */}
                 <div
                     className={`flex items-center justify-end gap-2 mt-0.5 ${
-                        isMediaOnly && message.mediaKind === "image"
-                            ? "absolute bottom-2 right-2"
-                            : ""
+                        isImageOnly ? "absolute bottom-2 right-2" : ""
                     }`}
                 >
-                    <span
-                        className={`text-[11px] ${
-                            isMediaOnly && message.mediaKind === "image"
-                                ? "text-white bg-black/40 rounded px-1.5 py-0.5"
-                                : "text-gray-400"
-                        }`}
-                    >
+                    <span className={`text-[11px] ${footerPillClass}`}>
                         {message.timeText}
                     </span>
-                    <span
-                        className={`text-[11px] ${
-                            isMediaOnly && message.mediaKind === "image"
-                                ? "text-white bg-black/40 rounded px-1.5 py-0.5"
-                                : "text-gray-400"
-                        }`}
-                    >
+                    <span className={`text-[11px] ${footerPillClass}`}>
                         #{message.msgId}
                     </span>
                     {message.raw && (
                         <button
                             onClick={() => setShowRaw(true)}
                             className={`text-[11px] cursor-pointer hover:underline ${
-                                isMediaOnly && message.mediaKind === "image"
+                                isImageOnly
                                     ? "text-white bg-black/40 rounded px-1.5 py-0.5"
                                     : "text-[#3390ec]"
                             }`}

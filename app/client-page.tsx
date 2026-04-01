@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, useEffect, useCallback, useMemo, Fragment } from "react";
-import { ChannelMeta, ExportMessage, ViewMessage, processMessages, formatDateGroup } from "@/lib/tdl";
+import { ChannelMeta, ExportMessage, ViewMessage, processMessages, formatDateGroup, getAvatarColor } from "@/lib/tdl";
 import { MessageBubble } from "./components/message-bubble";
 import { Sidebar } from "./components/sidebar";
 
@@ -31,6 +31,12 @@ async function fetchMessages(
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Failed to fetch messages: ${res.status}`);
     return res.json();
+}
+
+function computeRestoreCount(messages: ViewMessage[], savedMsgId: string): number | null {
+    const msgIndex = messages.findIndex((m) => String(m.msgId) === savedMsgId);
+    if (msgIndex === -1) return null;
+    return Math.min(messages.length - msgIndex + BATCH_SIZE, messages.length);
 }
 
 export function ClientPage({ channels }: ClientPageProps) {
@@ -64,6 +70,7 @@ export function ClientPage({ channels }: ClientPageProps) {
     const isLoadingRef = useRef(false);
     const prevScrollHeightRef = useRef(0);
     const pendingRestoreRef = useRef<string | null>(null);
+    const loadMoreRef = useRef<() => void>(() => {});
     // Track which channel we're currently restoring scroll for, to avoid stale async work
     const restoreChannelRef = useRef<number | null>(null);
 
@@ -111,10 +118,9 @@ export function ClientPage({ channels }: ClientPageProps) {
                 // Set loadedCount for initial display
                 const savedMsgId = localStorage.getItem(`tdl-scroll-${channelId}`);
                 if (savedMsgId) {
-                    const msgIndex = processed.findIndex((m) => String(m.msgId) === savedMsgId);
-                    if (msgIndex !== -1) {
-                        const needed = processed.length - msgIndex + BATCH_SIZE;
-                        setLoadedCount(Math.min(needed, processed.length));
+                    const count = computeRestoreCount(processed, savedMsgId);
+                    if (count !== null) {
+                        setLoadedCount(count);
                         pendingRestoreRef.current = savedMsgId;
                         return;
                     }
@@ -153,12 +159,11 @@ export function ClientPage({ channels }: ClientPageProps) {
             currentHasMore: boolean,
             currentOldestId: number | null,
         ) => {
-            let accumulated = currentMessages;
+            const olderChunks: ViewMessage[][] = [];
             let hasMore = currentHasMore;
             let oldestId = currentOldestId;
 
             while (hasMore) {
-                // Check if another channel was selected, abort
                 if (restoreChannelRef.current !== channelId) return;
 
                 const result = await fetchMessages(meta.dirName, oldestId);
@@ -167,30 +172,38 @@ export function ClientPage({ channels }: ClientPageProps) {
                     meta.dirName,
                 );
 
-                accumulated = [...processed, ...accumulated];
+                olderChunks.unshift(processed);
                 hasMore = result.hasMore;
                 oldestId = result.oldestId;
 
-                // Update cache with accumulated messages
-                updateCache(channelId, () => ({
-                    messages: accumulated,
-                    hasMore,
-                    oldestId,
-                    loading: false,
-                }));
+                // Only merge when the target message is in this chunk
+                if (processed.some((m) => String(m.msgId) === savedMsgId)) {
+                    const accumulated = [...olderChunks.flat(), ...currentMessages];
+                    updateCache(channelId, () => ({
+                        messages: accumulated,
+                        hasMore,
+                        oldestId,
+                        loading: false,
+                    }));
 
-                // Check if saved message is now in the accumulated set
-                const msgIndex = accumulated.findIndex((m) => String(m.msgId) === savedMsgId);
-                if (msgIndex !== -1) {
-                    const needed = accumulated.length - msgIndex + BATCH_SIZE;
-                    setLoadedCount(Math.min(needed, accumulated.length));
-                    pendingRestoreRef.current = savedMsgId;
+                    const count = computeRestoreCount(accumulated, savedMsgId);
+                    if (count !== null) {
+                        setLoadedCount(count);
+                        pendingRestoreRef.current = savedMsgId;
+                    }
                     restoreChannelRef.current = null;
                     return;
                 }
             }
 
-            // Exhausted all messages without finding saved ID; show newest
+            // Exhausted all messages without finding saved ID
+            const accumulated = [...olderChunks.flat(), ...currentMessages];
+            updateCache(channelId, () => ({
+                messages: accumulated,
+                hasMore,
+                oldestId,
+                loading: false,
+            }));
             restoreChannelRef.current = null;
             setLoadedCount(Math.min(BATCH_SIZE, accumulated.length));
         },
@@ -204,10 +217,9 @@ export function ClientPage({ channels }: ClientPageProps) {
             // Use cached messages, restore scroll
             const savedMsgId = localStorage.getItem(`tdl-scroll-${selectedChannelId}`);
             if (savedMsgId) {
-                const msgIndex = existing.messages.findIndex((m) => String(m.msgId) === savedMsgId);
-                if (msgIndex !== -1) {
-                    const needed = existing.messages.length - msgIndex + BATCH_SIZE;
-                    setLoadedCount(Math.min(needed, existing.messages.length));
+                const count = computeRestoreCount(existing.messages, savedMsgId);
+                if (count !== null) {
+                    setLoadedCount(count);
                     pendingRestoreRef.current = savedMsgId;
                     return;
                 }
@@ -297,6 +309,10 @@ export function ClientPage({ channels }: ClientPageProps) {
         }
     }, [hasMore, hasMoreLocal, serverHasMore, totalCount, channels, selectedChannelId, channelCaches]);
 
+    useEffect(() => {
+        loadMoreRef.current = loadMore;
+    }, [loadMore]);
+
     // Restore scroll position after loading older messages, or scroll to saved position
     useEffect(() => {
         const container = scrollContainerRef.current;
@@ -344,7 +360,8 @@ export function ClientPage({ channels }: ClientPageProps) {
 
         const handleScroll = () => {
             const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
-            setIsAtBottom(distanceFromBottom < 200);
+            const nearBottom = distanceFromBottom < 200;
+            setIsAtBottom((prev) => (prev === nearBottom ? prev : nearBottom));
         };
 
         container.addEventListener("scroll", handleScroll, { passive: true });
@@ -376,7 +393,7 @@ export function ClientPage({ channels }: ClientPageProps) {
         const observer = new IntersectionObserver(
             (entries) => {
                 if (entries[0].isIntersecting) {
-                    loadMore();
+                    loadMoreRef.current();
                 }
             },
             {
@@ -388,7 +405,8 @@ export function ClientPage({ channels }: ClientPageProps) {
 
         observer.observe(sentinel);
         return () => observer.disconnect();
-    }, [loadMore]);
+        // Reconnect only when sentinel/container may have changed
+    }, [selectedChannelId]);
 
     // Group messages by date
     const groupedMessages = useMemo(() => {
@@ -456,7 +474,7 @@ export function ClientPage({ channels }: ClientPageProps) {
                     <div
                         className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-lg shrink-0"
                         style={{
-                            backgroundColor: `hsl(${selectedChannel.channelId % 360}, 50%, 55%)`,
+                            backgroundColor: getAvatarColor(selectedChannel.channelId),
                         }}
                     >
                         {selectedChannel.channelName.charAt(0)}

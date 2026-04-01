@@ -65,10 +65,8 @@ export type ViewMessage = {
     text?: string;
     entities?: Entity[];
     originalFileName?: string;
-    storageFileName?: string;
     fileUrl?: string;
     mediaKind: MediaKind;
-    downloadable: boolean;
     raw?: Record<string, unknown>;
 };
 
@@ -79,6 +77,15 @@ const ATTACHMENTS_BASE_PATH = "downloads";
 const IMAGE_EXTS = new Set(["jpg", "jpeg", "png", "gif", "webp", "bmp"]);
 const VIDEO_EXTS = new Set(["mp4", "webm", "mov", "mkv"]);
 const AUDIO_EXTS = new Set(["mp3", "m4a", "aac", "wav", "ogg", "flac"]);
+
+const AVATAR_COLORS = [
+    "#7bc862", "#e17076", "#faa774", "#6ec9cb",
+    "#65aadd", "#ee7aae", "#a695e7", "#e8a64e",
+];
+
+export function getAvatarColor(id: number): string {
+    return AVATAR_COLORS[id % AVATAR_COLORS.length];
+}
 
 // ---- Helpers ----
 
@@ -91,20 +98,21 @@ export function getMediaKind(fileName: string): MediaKind {
     return "file";
 }
 
-export function formatTime(unixSeconds: number): string {
-    const d = new Date(unixSeconds * 1000);
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    const hours = String(d.getHours()).padStart(2, "0");
-    const minutes = String(d.getMinutes()).padStart(2, "0");
-    return `${d.getFullYear()}-${month}-${day} ${hours}:${minutes}`;
-}
-
-export function formatDateGroup(unixSeconds: number): string {
-    const d = new Date(unixSeconds * 1000);
+function formatDate(d: Date): string {
     const month = String(d.getMonth() + 1).padStart(2, "0");
     const day = String(d.getDate()).padStart(2, "0");
     return `${d.getFullYear()}-${month}-${day}`;
+}
+
+export function formatTime(unixSeconds: number): string {
+    const d = new Date(unixSeconds * 1000);
+    const hours = String(d.getHours()).padStart(2, "0");
+    const minutes = String(d.getMinutes()).padStart(2, "0");
+    return `${formatDate(d)} ${hours}:${minutes}`;
+}
+
+export function formatDateGroup(unixSeconds: number): string {
+    return formatDate(new Date(unixSeconds * 1000));
 }
 
 /**
@@ -121,7 +129,6 @@ export function processMessages(data: ExportData, channelDirName: string): ViewM
     return sorted.map((msg) => {
         const hasFile = !!msg.file;
         const mediaKind = hasFile ? getMediaKind(msg.file!) : "none";
-        const storageFileName = hasFile ? `${channelId}_${msg.id}_${msg.file}` : undefined;
         const fileUrl = hasFile
             ? `/${ATTACHMENTS_BASE_PATH}/${encodeURIComponent(channelDirName)}/${channelId}_${msg.id}`
             : undefined;
@@ -137,10 +144,8 @@ export function processMessages(data: ExportData, channelDirName: string): ViewM
             text: msg.text || undefined,
             entities: entities.length > 0 ? entities : undefined,
             originalFileName: hasFile ? msg.file : undefined,
-            storageFileName,
             fileUrl,
             mediaKind,
-            downloadable: hasFile,
             raw: msg.raw ?? undefined,
         };
     });

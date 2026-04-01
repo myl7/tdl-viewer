@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import path from "path";
 import fs from "fs/promises";
 import type { ExportData, MessagesResponse } from "@/lib/tdl";
-
-const CHANNELS_DIR = path.join(process.cwd(), process.env.CHANNELS_DIR || "channels");
+import { CHANNELS_DIR, isWithinDir } from "@/lib/server";
 const DEFAULT_LIMIT = 100;
 
 export async function GET(
@@ -13,9 +12,8 @@ export async function GET(
     const { dirName } = await params;
     const channelDirName = decodeURIComponent(dirName);
 
-    // Security: prevent directory traversal
-    const channelPath = path.resolve(path.join(CHANNELS_DIR, channelDirName));
-    if (!channelPath.startsWith(path.resolve(CHANNELS_DIR))) {
+    const channelPath = path.join(CHANNELS_DIR, channelDirName);
+    if (!isWithinDir(CHANNELS_DIR, channelPath)) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

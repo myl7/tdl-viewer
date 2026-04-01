@@ -1,6 +1,6 @@
 "use client";
 
-import { ChannelMeta } from "@/lib/tdl";
+import { ChannelMeta, getAvatarColor } from "@/lib/tdl";
 
 interface SidebarProps {
     channels: ChannelMeta[];
@@ -8,21 +8,6 @@ interface SidebarProps {
     onSelectChannel: (channelId: number) => void;
     open: boolean;
     onClose: () => void;
-}
-
-const AVATAR_COLORS = [
-    "#7bc862",
-    "#e17076",
-    "#faa774",
-    "#6ec9cb",
-    "#65aadd",
-    "#ee7aae",
-    "#a695e7",
-    "#e8a64e",
-];
-
-function getAvatarColor(id: number): string {
-    return AVATAR_COLORS[id % AVATAR_COLORS.length];
 }
 
 export function Sidebar({

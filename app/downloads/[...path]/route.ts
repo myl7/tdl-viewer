@@ -3,8 +3,7 @@ import path from "path";
 import fs from "fs/promises";
 import { createReadStream } from "fs";
 import { Readable } from "stream";
-
-const CHANNELS_DIR = path.join(process.cwd(), process.env.CHANNELS_DIR || "channels");
+import { CHANNELS_DIR, isWithinDir } from "@/lib/server";
 
 const MIME_TYPES: Record<string, string> = {
     // Images
@@ -48,9 +47,7 @@ export async function GET(
 
     const downloadsDir = path.join(CHANNELS_DIR, channelDirName, "downloads");
 
-    // Security: prevent directory traversal
-    const resolvedDownloads = path.resolve(downloadsDir);
-    if (!resolvedDownloads.startsWith(path.resolve(CHANNELS_DIR))) {
+    if (!isWithinDir(CHANNELS_DIR, downloadsDir)) {
         return new NextResponse("Forbidden", { status: 403 });
     }
 

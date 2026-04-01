@@ -3,8 +3,10 @@
 .idea
 
 # AI agents
-.claude/**/*.local.*
-/doc/plans
+.claude
+superpowers
+.worktrees
+.firecrawl
 
 # Data
 /channels
