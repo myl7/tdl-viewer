@@ -1,7 +1,7 @@
 import path from "path";
 import fs from "fs/promises";
-import { ExportData, ChannelMeta, parseChannelDirName } from "@/lib/tdl";
-import { CHANNELS_DIR } from "@/lib/server";
+import { ChannelMeta, parseChannelDirName } from "@/lib/tdl";
+import { CHANNELS_DIR, getChannelMeta } from "@/lib/server";
 import { ClientPage } from "./client-page";
 
 export default async function Home() {
@@ -13,22 +13,17 @@ export default async function Home() {
 
         const results = await Promise.all(
             dirs.map(async (dir) => {
-                const jsonPath = path.join(CHANNELS_DIR, dir.name, "tdl-export.json");
-                try {
-                    const raw = await fs.readFile(jsonPath, "utf-8");
-                    const data = JSON.parse(raw) as ExportData;
-                    if (!data || !data.messages) return null;
-                    const { channelName, channelStrId } = parseChannelDirName(dir.name);
-                    return {
-                        dirName: dir.name,
-                        channelName,
-                        channelStrId,
-                        channelId: data.id,
-                        messageCount: data.messages.filter((m) => m.type === "message").length,
-                    } as ChannelMeta;
-                } catch {
-                    return null;
-                }
+                const channelDir = path.join(CHANNELS_DIR, dir.name);
+                const meta = await getChannelMeta(channelDir);
+                if (!meta) return null;
+                const { channelName, channelStrId } = parseChannelDirName(dir.name);
+                return {
+                    dirName: dir.name,
+                    channelName,
+                    channelStrId,
+                    channelId: meta.id,
+                    messageCount: meta.messageCount,
+                } as ChannelMeta;
             }),
         );
 
