@@ -518,8 +518,8 @@ export function ClientPage({ channels }: ClientPageProps) {
                                 </div>
                             )}
 
-                            {groupedMessages.map((group) => (
-                                <Fragment key={group.date}>
+                            {groupedMessages.map((group, idx) => (
+                                <Fragment key={`${group.date}-${idx}`}>
                                     <div className="flex justify-center my-3">
                                         <span className="text-xs text-white bg-black/20 rounded-full px-3 py-1 backdrop-blur-sm">
                                             {group.date}
