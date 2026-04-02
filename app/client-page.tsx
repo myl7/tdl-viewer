@@ -435,7 +435,7 @@ export function ClientPage({ channels }: ClientPageProps) {
     );
 
     return (
-        <div className="flex h-screen bg-[#8ba0b5]">
+        <div className="flex h-dvh bg-[#8ba0b5]">
             {/* Sidebar */}
             <Sidebar
                 channels={channels}
