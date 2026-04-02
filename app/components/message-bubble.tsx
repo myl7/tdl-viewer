@@ -4,6 +4,7 @@ import { useState } from "react";
 import Zoom from "react-medium-image-zoom";
 import "react-medium-image-zoom/dist/styles.css";
 import { ViewMessage, renderTextParts, Entity } from "@/lib/tdl";
+import { LazyMedia } from "./lazy-media";
 
 interface MessageBubbleProps {
     message: ViewMessage;
@@ -76,44 +77,54 @@ function MediaContent({ message }: { message: ViewMessage }) {
     switch (message.mediaKind) {
         case "image":
             return (
-                <div className="block mt-1">
-                    <Zoom>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                            src={message.fileUrl}
-                            alt={message.originalFileName || "image"}
-                            className="max-w-full max-h-100 rounded-lg object-contain cursor-zoom-in"
-                            loading="lazy"
-                        />
-                    </Zoom>
-                </div>
+                <LazyMedia src={message.fileUrl} once className="block mt-1 min-h-24 rounded-lg bg-gray-100">
+                    {(src) => src ? (
+                        <Zoom>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                                src={src}
+                                alt={message.originalFileName || "image"}
+                                className="max-w-full max-h-100 rounded-lg object-contain cursor-zoom-in"
+                                loading="lazy"
+                            />
+                        </Zoom>
+                    ) : null}
+                </LazyMedia>
             );
         case "video":
             return (
-                <video
-                    src={message.fileUrl}
-                    controls
-                    preload="metadata"
-                    className="max-w-full max-h-100 rounded-lg mt-1"
-                >
-                    Your browser does not support video playback.
-                </video>
+                <LazyMedia src={message.fileUrl} once={false} className="mt-1 min-h-24 rounded-lg bg-gray-100">
+                    {(src) => src ? (
+                        <video
+                            src={src}
+                            controls
+                            preload="metadata"
+                            className="max-w-full max-h-100 rounded-lg"
+                        >
+                            Your browser does not support video playback.
+                        </video>
+                    ) : null}
+                </LazyMedia>
             );
         case "audio":
             return (
-                <div className="mt-1 w-full">
-                    {message.originalFileName && (
-                        <p className="text-xs text-gray-500 truncate mb-1">
-                            {message.originalFileName}
-                        </p>
-                    )}
-                    <audio
-                        src={message.fileUrl}
-                        controls
-                        preload="metadata"
-                        className="w-full h-8"
-                    />
-                </div>
+                <LazyMedia src={message.fileUrl} once={false} className="mt-1 w-full min-h-10 rounded-lg bg-gray-100">
+                    {(src) => src ? (
+                        <div>
+                            {message.originalFileName && (
+                                <p className="text-xs text-gray-500 truncate mb-1">
+                                    {message.originalFileName}
+                                </p>
+                            )}
+                            <audio
+                                src={src}
+                                controls
+                                preload="metadata"
+                                className="w-full h-8"
+                            />
+                        </div>
+                    ) : null}
+                </LazyMedia>
             );
         case "file":
             return (
