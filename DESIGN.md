@@ -1,4 +1,4 @@
-# TDL Viewer 项目设计文档
+# Telegram Downloader Viewer项目设计文档
 
 ## 1. 项目概述
 
