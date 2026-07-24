@@ -23,37 +23,37 @@ Telegram Web-style viewer for browsing multiple tdl chat exports with media play
 
 ## Get Started
 
-### 1. Export messages
+### 1. Archive a channel
 
-Export messages from a target chat or channel (`CHAT` can be a username, link, or ID):
+Create an archive with [tgca](https://github.com/myl7/tg-channel-archive), which exports messages and downloads media into a single directory:
 
-```bash
-tdl chat export -c CHAT --all --with-content --raw -o tdl-export.json
+```
+my_channel/
+  export/            one or more "{timestamp}.json" exports
+  media/             downloaded attachments
+  archive.db         (ignored by the viewer)
+  logs/              (ignored by the viewer)
 ```
 
-### 2. Download attachments
+### 2. Organize channel data
 
-```bash
-tdl dl -f tdl-export.json -d downloads
-```
-
-### 3. Organize channel data
-
-Place each channel's export and downloads into a subdirectory under `channels/`:
+Place each archive directory under `channels/`:
 
 ```
 channels/
   my_channel/
-    tdl-export.json
-    downloads/
+    export/
+    media/
   another_channel_@someid/
-    tdl-export.json
-    downloads/
+    export/
+    media/
 ```
 
 Directory names follow the format `{channel_name}` or `{channel_name}_@{channel_str_id}`. The `_@{channel_str_id}` suffix is optional and will be displayed in the sidebar when present.
 
-### 4. Run the viewer
+Multiple exports, such as an initial full export plus later incremental deltas, are merged by message id, with the newest export's version of a message winning.
+
+### 3. Run the viewer
 
 ```bash
 pnpm install

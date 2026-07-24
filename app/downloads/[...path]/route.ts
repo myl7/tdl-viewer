@@ -3,7 +3,7 @@ import path from "path";
 import fs from "fs/promises";
 import { createReadStream } from "fs";
 import { Readable } from "stream";
-import { CHANNELS_DIR, isWithinDir } from "@/lib/server";
+import { CHANNELS_DIR, isWithinDir, mediaDir } from "@/lib/server";
 
 const MIME_TYPES: Record<string, string> = {
     // Images
@@ -45,11 +45,11 @@ export async function GET(
     const channelDirName = decodeURIComponent(segments[0]);
     const fileName = segments.slice(1).join("/");
 
-    const downloadsDir = path.join(CHANNELS_DIR, channelDirName, "downloads");
-
-    if (!isWithinDir(CHANNELS_DIR, downloadsDir)) {
+    const channelDir = path.join(CHANNELS_DIR, channelDirName);
+    if (!isWithinDir(CHANNELS_DIR, channelDir)) {
         return new NextResponse("Forbidden", { status: 403 });
     }
+    const downloadsDir = mediaDir(channelDir);
 
     // Find the file by unique prefix (channelId_msgId_)
     const prefix = fileName + "_";
